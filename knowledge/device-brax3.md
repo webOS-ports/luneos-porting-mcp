@@ -1,6 +1,6 @@
 # Device: brax3 (Brax Technologies BraX3, MT6835)
 
-BraX3 (`brax3`), Brax Technologies' privacy phone on MediaTek Dimensity 6300 (MT6835), Tier A on MediaTek's mgk android13-5.15 kernel: KMI-clean kernel built host-side; never booted.
+BraX3 (`brax3`), Brax's privacy phone, MediaTek MT6835, Tier A on the mgk android13-5.15 kernel: **boots LuneOS to the UI** on the iodéOS 7.9 vendor (`brax3-iode`, 11 Nov 2026).
 
 The first android13-5.15 MediaTek port and the first MediaTek device with an
 `init_boot` partition. It produced two corrections to the MT6789 method — BTF on,
@@ -11,12 +11,17 @@ and **`SYSVIPC` poisons, `USER_NS` is clean** (soc-mediatek.md § Kernel). Same
 
 | Area | State | Notes |
 |---|---|---|
-| Kernel | built, KMI-verified host-side | 0/774 BaseOS and 0/377 Iode stock modules fail; `kernel.release` exact |
-| Boot images | built (bitbake), both vendors | boot + init_boot + debug; never flashed |
-| Mali in Waydroid | patched module built host-side | r38p1 pid-namespace fix, interface identical to stock; not run |
-| Fastboot package | `init_boot` support added | the kit used to write `boot` only (§ Install) |
-| Device survey | done 11 Nov 2026, adb, no root | unit on **iodéOS 6.3** (§ The first unit) — neither machine fits it |
-| Everything on hardware | not run | bootloader still locked |
+| Kernel | **boots** (`brax3-iode`) | `uname -r` `5.15.211-android13-8-g63db33e5daa0`, the iodéOS 7.9 string |
+| Boot images | flashed | debug `boot_a` + `init_boot_a`; the normal `boot.img` not yet tried |
+| Install | done, with a bootloop on the way | § Install: the unlock-after-OTA trap |
+| UI, Wi-Fi, audio, battery, brightness, flashlight | work | owner-confirmed 11 Nov 2026 |
+| Bluetooth | works | needed the connac1x page-2 mask (§ First LuneOS boot) |
+| Camera | works | needed the gst-droid gate fix for a vendor without OMX |
+| Light sensor, rounded corners, notch | work | deviceinfo keys |
+| Telephony | modems up, SIM untested | AIDL radio; generator support added |
+| Fingerprint | **fails at Gatekeeper enrol** | sensor, HAL and biomd fine (§ Fingerprint) |
+| Mali (our module) | loaded | Waydroid itself not run |
+| GPS, suspend, NFC | not checked | |
 
 ## Platform facts
 
@@ -27,7 +32,7 @@ Iode trees (`Brax3_IodeOs/*`) and the UBports port (`Brax3_UbuntuTouchOs/*`).
 
 | Fact | Value |
 |---|---|
-| Codename | `ro.product.vendor.device` = **`BraX3`** (measured, iodéOS 6.3), while `ro.lineage.device` = `brax3` and BaseOS sets `PRODUCT_DEVICE := brax3`; the adaptation is `adaptations/BraX3` + a `brax3` symlink. Board `k6835v1_64`. The UBports port calls it `prithvi` |
+| Codename | `ro.product.vendor.device` = **`BraX3`** on iodéOS 6.x but **`brax3`** on 7.x (both measured), while `ro.lineage.device` = `brax3` and BaseOS sets `PRODUCT_DEVICE := brax3`; the adaptation is `adaptations/BraX3` + a `brax3` symlink. Board `k6835v1_64`. The UBports port calls it `prithvi` |
 | SoC / GPU | MediaTek Dimensity 6300 = **MT6835**, Mali r38p1 (`mali_kbase_mt6835.ko`, built out of tree from BaseOS's `vendor/mediatek/kernel_modules`, not from the kernel tree) |
 | CPU | arm64 only (no 32-bit ABI in BaseOS), cortex-a55 variant, armv8.2-a+dotprod |
 | Panel | 720x1612, 67.93 x 152.09 mm (6.56", 269 ppi) in all four panel drivers shipped: huayin ft8057s, huike/huashi ili9883, truly td4160c (90 Hz). LineageOS density 280 |
@@ -181,7 +186,8 @@ default from meta-android's `meta-android-halium.inc` when `ANDROID_BOOTIMG_INIT
 
 ## Install
 
-Not yet done. Pick the machine by the vendor on the phone (`uname -r` under
+Done on the first unit (11 Nov 2026); what happened follows the original plan.
+Pick the machine by the vendor on the phone (`uname -r` under
 Android says which). Unlock (Brax's guide):
 `fastboot flashing unlock` then `fastboot flashing unlock_critical`, each
 confirmed with Volume Up within 3 s; Brax warns a MediaTek firmware bug then
@@ -193,6 +199,88 @@ preloader**; back up with mtkclient first. Brax publishes an SP
 Flash Tool package for Iode (`Brax3_IodeOs/brax3_spflash_vendor`: scatter,
 preloader, modem) but no boot images. Planned flow: q25's (installing.md § Flash
 steps per layout class), with `init_boot` flashed beside `boot` on the inactive slot.
+
+### What happened on the first unit
+
+1. **Update first.** The unit was on 6.3; iodéOS's updater offered nothing past
+   7.2, so 7.3 was installed from its OTA zip and 7.3 then updated itself to 7.9.
+   After the update `uname -r` was `5.15.211-android13-8-g63db33e5daa0`, the
+   `brax3-iode` release. Updates are **virtual A/B**: the new build lands on the
+   other slot and is merged on its first boot.
+2. **Unlocking straight after the OTA left the other slot unbootable.** The unlock
+   wipes userdata *and `/metadata`*, where virtual A/B keeps the snapshot state of an
+   update that has not been merged yet. Every boot of slot b then failed:
+   - lk came up, the kernel panicked;
+   - `expdb` showed `BOOT_REASON 4`;
+   - `misc` held `boot-recovery`.
+
+   Stock images looped exactly like ours, which is what cleared our kernel, vbmeta,
+   footers and `os_version`, all of which were tested first.
+   **Rule: after an OTA, boot the updated slot once more** (so the merge
+   completes) before unlocking.
+3. **Recovery was a full restore of Brax's 7.9 package to slot a** over fastboot:
+   firmware partitions, `vbmeta_a` with verification disabled, `vbmeta_system` and
+   `vbmeta_vendor`, and `super`. On top of that went our `boot_a` (debug image),
+   `init_boot_a` and `userdata`, with `misc` zeroed. LuneOS then booted. The
+   preloader was never touched.
+4. **lk has no `fastboot boot`** (measured), so the debug image is flashed.
+5. **lk does not list `init_boot`**: `fastboot flash init_boot` fails with
+   "partition does not exist", but `init_boot_a`/`init_boot_b` by full name work.
+   The fastboot kit's `flash.sh` now reads `current-slot` and writes
+   `init_boot_$SLOT` (meta-webos-ports `a0998c822`).
+6. **mtkclient** needs `--stock --loader DA_BR.bin`, the DA from Brax's SP Flash
+   zip; without `--stock` the patched DA extensions fail. Peeking memory after the
+   handshake hung.
+7. **First boot: adb is unauthorized** until the prompt is accepted in the UI
+   (LuneOS's adb hardening), so nothing can be read before the UI comes up.
+
+## First LuneOS boot (11 Nov 2026)
+
+`MACHINE=brax3-iode`, iodéOS 7.9 vendor. The fixes, with their commits
+(meta-smartphone unless marked; all local on `herrie/security-integration-v2`):
+
+| Subsystem | Problem | Fix |
+|---|---|---|
+| Bluetooth | `hciconfig hci0 up` fails: the connac1x controller rejects Read Synchronization Train Parameters (0x0077), which it advertises (btmon) | `deviceinfo_bluebinder_ext_features_page_2_mask="0x0400000000000000"`, the mp01/q25 value (`a747e2c0`; connectivity.md § Finding a controller quirk with btmon) |
+| Light sensor | `ls98xx_als` is in the sensors HAL list only; `50-luna-platform` wrote `EnableALS=false` | `deviceinfo_has_als="true"` (`a747e2c0`); sensorfw's hybris ALS adaptor serves it, as on q25 |
+| Notch | — | `deviceinfo_display_cutouts="280 0 161 46"`, from `dumpsys display` (`f6f5fe2b`) |
+| Rounded corners | the vendor declares none | `deviceinfo_display_corner_radii="75"`, **copied from radon at the owner's direction, not measured** (`90b47663`) |
+| Camera | the gst-droid gate never opened: this vendor ships Codec2 only, no OMX, so `IOmxStore` never registers, and the camera app found no `DroidCameraFactory` | the gate opens when no VINTF manifest declares OMX (meta-webos-ports `4154e54bf`; audio-media.md § gst-droid gate). The HAL lists 3 cameras |
+| USB gadget HAL | `android.hardware.usb.gadget-service.mediatek` aborts every ~5 s (no configfs setup: LuneOS owns the gadget); 348 coredumps in half an hour | stubbed via `stubbed-services.d/brax3` + a `BraX3` link (`d1aa14ec`; hal-userspace.md § Stubbing a service vs not starting it) |
+| Telephony | the radio HAL is AIDL only; no modem at all | AIDL support in `40-ofono-binder` and `ofono-binder-wait.sh` (meta-webos-ports `2b0e9eb70`; connectivity.md § AIDL radio HALs); `deviceinfo_binder_technologies="gsm,umts,lte,nr"` because `ro.vendor.mtk_ps1_rat` is `N/Lf/Lt/W/G` and the modem firmware is `MOLY.NR17…` (`90b47663`) |
+
+Telephony state: `/ril_0` and `/ril_1` are both Powered and Online, and
+`ofono-binder-wait` reports both slots at once. ofono logs `Power request failed:
+OPERATION_NOT_ALLOWED` once at start; the modems power up regardless. **No SIM was
+inserted yet**, so registration, calls and data are untested.
+
+### Fingerprint
+
+FocalTech sensor, HIDL `IBiometricsFingerprint@2.1`, Trustonic TEE (Kinibi
+`t-base-MTK-ARMv8-Android-400C`), AIDL KeyMint 2.0 (`keymint@2.0-service.trustonic`),
+HIDL `gatekeeper@1.0` (`gatekeeper.trustonic.so`). The sensor, the HAL and biomd all
+work. **Enrolment fails before the finger is read:** biomd needs a Gatekeeper password
+handle first, and Gatekeeper `enroll` returns `code -1` (general failure) with no data,
+for any uid. A direct HIDL call reproduces it without the UI.
+
+Ruled out:
+- **The shared-secret agreement.** `fake_crypt` (hal-userspace.md § KeyMint shared
+  secret) speaks Keymaster 4 HIDL only and exits 1 here. A libgbinder tool doing the
+  AIDL `ISharedSecret` agreement completes (32-byte sharing check), but Gatekeeper
+  still fails, also after restarting `vendor.gatekeeper-1-0`.
+- **Storage access.** The Gatekeeper HAL writes
+  `/mnt/vendor/persist/mcRegistry/failure_records.dat` fine. The TA's
+  `TEE_StartPersistentObjectEnumerator failed: 0xffff0008` is ITEM_NOT_FOUND, normal
+  on first use.
+- **The flash.** Brax's package has no persist image, so the restore did not reset
+  persist.
+
+Lead, not yet followed: `mcDriverDaemon` logs `TeeEndorsementInstaller: Endorsement
+token not found`, persist `mcRegistry` holds no AuthToken, and
+`/data/vendor/mcRegistry/TbStorage/Store_0.tf` never changes after the container
+starts. It is unknown whether Gatekeeper works on this unit under iodéOS at all. The
+test: boot iodéOS on slot a after wiping userdata, set a PIN, then return to LuneOS
+and see whether persist gained the token.
 
 ## The first unit (survey, 11 Nov 2026)
 
@@ -226,16 +314,13 @@ the repo copy is the way to check them.
 
 ## Open issues
 
-- Read on the device, after the update to iodéOS 7.9: `uname -r` (must be
-  `5.15.211-android13-8-g63db33e5daa0` for `brax3-iode`), then the CRC check again;
-  with root or mtkclient, `/proc/cmdline` (does lk drop 20 characters?) and backups
-  of `boot`/`init_boot`/`vendor_boot`/`vbmeta*`/`dtbo`; whether `fastboot boot` works.
-- AIDL radio (`InterfaceType = aidl`): check ofono-binder-plugin and the RIL
-  derivation in hal-userspace.md before expecting telephony.
-- Mali in Waydroid: the patched module is built and interface-checked, not run;
-  confirm on the device that `mali_kbase_mt6835` is ours (`vendor_dlkm: our own
-  build of mali_kbase_mt6835.ko` in the journal) and Android reaches
-  `sys.boot_completed`.
+- Fingerprint enrolment (§ Fingerprint).
+- Telephony with a SIM: registration, calls, data, the second slot.
+- Switch `boot_a` from the debug image to the normal `boot.img`.
+- `/proc/cmdline`: does the MT6835 lk drop 20 characters?
+- GPS, suspend, NFC; haptics through LunaHaptics' nyx path; `mtk-bt-bringup.sh` does
+  not recognise an AIDL Bluetooth HAL.
+- Mali in Waydroid: our module loads; Waydroid itself not run.
 - v4l2loopback (§ Kernel).
 - Move the kernel to `shr-distribution/linux` as `brax3/5.15.209/lune`.
 

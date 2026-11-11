@@ -109,6 +109,34 @@ software speaker-protection DSP, not the amp switch.
 - **Testing audio with nobody listening:** read the headset jack switch state (`EVIOCGSW` from `python3`; `evtest` is not on the image) and refuse speaker tests unless it reads empty; compare full `amixer contents` dumps during real HAL playback and a manual setup *on the host* (BusyBox `diff` printed nothing for files that differed); `dmesg` lines such as `mtk_pcm_I2S0dl1_prepare` show which PCM the HAL really opened. A microphone loopback gave digital zero — do not rely on it. When a person listens, label each timed variant with a wall-clock time.
 - Web-app audio silent with nothing reaching PulseAudio: § webOS media server below.
 
+## gst-droid gate
+
+`libgstdroid.so` ships outside GStreamer's default plugin path; `gst-droid-gate.sh`
+(meta-webos-ports, gst-droid recipe) adds it with `systemctl set-environment` once
+the container's media services are up. The reason: libdroidmedia asks
+hwservicemanager for `android.hardware.media.omx@1.0::IOmxStore`, and libhidl's
+`getService()` retries forever for a service a VINTF manifest declares but nobody
+registers. `gst-plugin-scanner` then hangs, and every GStreamer client with it,
+surface-manager included.
+
+- **A Codec2-only vendor has no OMX at all** (the BraX3's Android 16 MediaTek vendor:
+  `android.hardware.media.c2` only). The gate used to wait for `IOmxStore`, which
+  never comes, and left gst-droid out, so `droidcamsrc` was missing and the camera
+  app found no cameras. hwservicemanager answers at once for a service no manifest
+  declares, so loading gst-droid there is safe (`gst-inspect-1.0 droidcamsrc`
+  returned in 2 s). The gate now also opens when no `manifest*.xml` under
+  `/vendor`, `/odm` or `/android/{vendor,odm,system,system_ext,product}/etc/vintf`
+  names `android.hardware.media.omx`. Compatibility matrices do not count: they list
+  what a framework may use, not what the device provides (meta-webos-ports `4154e54bf`).
+- **The environment reaches only units started after the gate.** Setting it by hand
+  on a running system does nothing for the app launcher (`sam`) or anything it
+  starts. The camera app's `DroidCameraFactory.available` checks the GStreamer
+  registry *of its own process*. Test a gate change with a reboot, and read
+  `/proc/<pid>/environ` of `sam` for `GST_PLUGIN_PATH`.
+- `droidcamsrc`'s `camera-device` range is the HAL's camera count minus one
+  (`gst-inspect-1.0 droidcamsrc`, run with the gate's `GST_PLUGIN_PATH` and
+  `GST_REGISTRY`), a quick way to check what the HAL offers.
+
 ## webOS media server (umediaserver) on Halium: three independent ways to play nothing
 
 HTML5 audio and video in a web app go WAM → `ums.client` → `umediaserver` →

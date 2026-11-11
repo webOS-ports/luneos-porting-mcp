@@ -16,8 +16,8 @@ this file holds what is MediaTek-only.
   presents its preloader on every cycle, which mtkclient catches. Fastboot entry varies
   per device (titanpocket: Volume Up while plugging in; mp01: Volume Up + Power;
   mindphone: Volume Down + Power or `adb reboot bootloader`).
-- **Many lk builds have no `fastboot boot`** (q25, mp01, mindphone, titanpocket; brax3
-  unmeasured). The debug image is then flashed, not RAM-booted, and the rootfs goes in as
+- **Many lk builds have no `fastboot boot`** (q25, mp01, mindphone, titanpocket,
+  brax3). The debug image is then flashed, not RAM-booted, and the rootfs goes in as
   a prefilled `userdata` image (boot-images.md § Debug images).
 - **A locked lk does not say it is locked**: it refuses critical partitions one by one with
   `FAILED (remote: 'No support by lock control')`. Check the lock state before flashing.
@@ -59,6 +59,16 @@ this file holds what is MediaTek-only.
   and `--set-active` does not clear it (mp01). q25 and mp01 keep Android on slot A and put
   LuneOS on slot B; the general slot policy is in installing.md § Flash steps per layout
   class.
+- **lk may not know `init_boot` by its bare name** (brax3, MT6835): `fastboot flash
+  init_boot` fails with "partition does not exist", while `init_boot_a`/`init_boot_b`
+  work. The fastboot kit's `flash.sh` writes `init_boot_$SLOT` after reading
+  `current-slot`.
+- **Do not unlock right after a virtual A/B OTA.** The unlock wipes `/metadata`, which
+  holds the snapshot state of an update not yet merged, and the updated slot never
+  boots again (brax3: kernel panic, `BOOT_REASON 4` in expdb, `boot-recovery` in
+  `misc`, stock images looping too). Boot the updated slot once more first. If it has
+  happened, a full fastboot restore of the vendor package to the *other* slot, with
+  `misc` zeroed, recovers it (device-brax3.md § What happened on the first unit).
 - **No by-name links**: MediaTek exposes partitions under `/dev/disk/by-partlabel` only
   (`ANDROID_BOARD_BOOTIMAGE_PARTITION = "/dev/disk/by-partlabel/boot_a"` on radon), and
   `find_partition_path` must cover that (debugging.md § Stage 4 — Subsystems).
@@ -87,6 +97,9 @@ device-radon.md):
   (§ Debugging a mute device); save a baseline from a healthy phone first.
 - When no factory image is published, back up `boot_a`/`boot_b` before flashing; that
   is the only cheap way back.
+- **mtkclient may need the vendor's own DA**: on brax3 only `--stock --loader
+  DA_BR.bin` (the DA from Brax's SP Flash zip) worked; without `--stock` the patched
+  DA extensions fail.
 
 ## Debugging a mute device
 

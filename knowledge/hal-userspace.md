@@ -239,6 +239,32 @@ the call went to — a routing fix is far smaller than a new backend.
 (`EX_TRANSACTION_FAILED` is `-129`), which suggests a local library status
 rather than a remote reply - i.e. the call failed before reaching a remote.
 
+### KeyMint shared secret: `fake_crypt`, and the AIDL case
+
+Android's keystore performs an HMAC key agreement between the keymaster/KeyMint
+instances at boot; the TEE uses the agreed key to sign auth tokens. Without it a
+fingerprint TA refuses to mint them. sargo's FPC HAL then dies with
+`KEYMASTER_GET_AUTH_TOKEN_KEY returned status=-24`.
+Halium has no keystore in the container. **`fake_crypt`** (in the GSI, started by
+`fake_crypt.rc`, also run by droidian-fpd's `fpd-hal-setup.sh`) does the agreement
+instead, but only over **Keymaster 4 HIDL**. On a KeyMint-only vendor it finds
+nothing and exits 1 (`no keymaster 4.x instances found`); init logs `Service
+'fake_crypt' ... exited with status 1`.
+
+The AIDL form is `android.hardware.security.sharedsecret.ISharedSecret/<instance>` on
+`/dev/binder`. It is small enough to drive from libgbinder, measured on the BraX3
+(Trustonic KeyMint 2.0):
+
+- transaction 1 `getSharedSecretParameters()`: the reply is the status (`0`), then the
+  parcelable as written: non-null marker, size, `byte[] seed`, `byte[32] nonce` (48
+  bytes with an empty seed);
+- transaction 2 `computeSharedSecret(in SharedSecretParameters[])`: `int32` count, then
+  every instance's reply bytes verbatim; it returns `byte[] sharingCheck` (32 bytes).
+
+Every instance gets every instance's parameters. On the BraX3 the agreement completed
+but did **not** make Gatekeeper enrolment work, so it is necessary at most, not
+sufficient there (device-brax3.md § Fingerprint). The prototype is not yet packaged.
+
 ## Vendor kernel modules
 
 Let the vendor's own init load them; how its loader finds `vendor_dlkm` in the

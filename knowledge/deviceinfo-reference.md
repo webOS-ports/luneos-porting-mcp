@@ -173,6 +173,7 @@ empty by `luneos-device-config` first.
 | `deviceinfo_battery_critical_percent` | batteryd's percentage shutdown; `0` disables it (MP01: gauge reports -1) |
 | `deviceinfo_als_calibration` | light-sensor scale for the cover glass |
 | `deviceinfo_binder_slots`, `deviceinfo_binder_radio_interface`, `deviceinfo_binder_signal_strength_range` | ofono-binder-plugin topology and signal curve |
+| `deviceinfo_binder_interface_type` | `hidl` or `aidl`; unset = whichever form registers (connectivity.md § AIDL radio HALs) |
 | `deviceinfo_video_call` | `true`/`false` overrides the derived camera capability |
 | `deviceinfo_hybris_prefer_vndk` | `1` → `HYBRIS_PREFER_VNDK=1` for pulseaudio (via `/etc/default/pulseaudio.conf`), so the in-process audio HAL resolves the vendor's VNDK libraries. Per device only: it breaks sargo (VNDK 32) |
 | `deviceinfo_audio_sample_rate` | adds `rate=<n>` to `module-droid-card` in `webos-system.pa` |

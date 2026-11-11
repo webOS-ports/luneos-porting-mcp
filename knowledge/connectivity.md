@@ -141,6 +141,41 @@ but these are the key names the generator must emit. The generator is `40-ofono-
 tissot's and mido's hand-written `ofono-conf/*` files are older than it — do not copy them to a
 new port (found on vince; device-vince.md).
 
+### AIDL radio HALs
+
+A vendor from Android 14 on may ship the radio HAL as **AIDL only**: the BraX3's
+MediaTek vendor registers `android.hardware.radio.modem.IRadioModem/slotN` (and
+`.sim`, `.network`, `.data`, ...) on `/dev/binder`, and on `/dev/hwbinder` nothing
+but `ISap`. A HIDL-only derivation then finds no slots, keeps the shipped config,
+and ofono creates **no modem at all**. ofono-binder-plugin itself handles AIDL; it
+needs three things the HIDL defaults do not give:
+
+```ini
+[Settings]
+InterfaceType = aidl
+Device = /dev/binder          # the default is /dev/hwbinder
+ExpectSlots = slot1,slot2     # every slot, not just the first
+```
+
+- **`ExpectSlots` must list every slot.** The plugin's own slot discovery only
+  matches the HIDL `android.hardware.radio@x::IRadio/slotN` names, so on AIDL it
+  creates no slot that `ExpectSlots` does not name: the second SIM gets no modem.
+- **No `radioInterface`**: that key is a HIDL version; the AIDL interfaces carry
+  their own.
+- `40-ofono-binder` polls `binder-list -d /dev/binder` for
+  `android.hardware.radio.modem.IRadioModem/slotN` beside the `lshal` HIDL poll and
+  writes the above when that is what registered; `deviceinfo_binder_interface_type`
+  (`hidl`/`aidl`) states it outright. `ofono-binder-wait.sh` waits for the AIDL names
+  on `Device=` when `binder.conf` says `InterfaceType = aidl`. Before this it gave up
+  after its full 30 s on every start (meta-webos-ports `2b0e9eb70`, 11 Nov 2026).
+- A 5G modem wants `nr` in `deviceinfo_binder_technologies`, since the generator's
+  default leaves it out. On MediaTek, `ro.vendor.mtk_ps1_rat` starting with `N`
+  says the modem has NR.
+
+Measured on the BraX3: both modems Powered and Online. ofono logs `Power request
+failed: OPERATION_NOT_ALLOWED` once at start, and the modems power up regardless.
+SIM behaviour is not yet tested (device-brax3.md § First LuneOS boot).
+
 ### Modem failures on the Android side
 
 - **Pick the right fstab.** `mount-android.sh` once took `fstab.enableswap` because it glob-sorts before `fstab.mt6739`, so the MTK NV partitions (`nvcfg`/`nvdata`/`protect1`/`protect2` — calibration + IMEI) never mounted: `md1.status = "exception"`, RIL daemon stopped. Fix: prefer `fstab.$(getprop ro.hardware)`, skip `*.enableswap`. Generic to any multi-fstab device (found on mindphone, where dual-SIM then came up; see device-mindphone.md). Read *every* fstab the vendor ships — some split them by purpose.
