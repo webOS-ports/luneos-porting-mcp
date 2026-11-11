@@ -61,6 +61,46 @@ Establish **where** the loss is before touching the port. Consumer routers accel
 
 Read `ss -ti` on the *sending* side: `bytes_acked:1` with climbing `bytes_retrans` means the receiver never got the data. Use a plain socket listener, not sshd.
 
+### Per-network MAC: scans work, association is rejected
+
+LuneOS's connman (`WiFiMACRandomization`, patch `0008-wifi`) joins each
+network with its own address. wpa_supplicant brings wlan0 down, sets the
+address through nl80211 and brings it back up. connmand checks once that the
+driver accepts a new address (`__connman_wifi_mac_probe`). That check only
+proves the **netdev** took the address; the firmware may not have.
+
+**Legacy Qualcomm prima (`drivers/staging/prima`, 3.x kernels):**
+`hdd_set_mac_address()` copies the address into `dev->dev_addr` and
+`macAddressCurrent` only. The firmware knows the station by the address its
+SME session was opened with, and the code that would update it is behind
+`HDD_SESSIONIZE`, which is never defined. On mako-halium:
+
+```
+wlan0: Using random MAC address 2a:2f:18:91:0e:9f
+wlan0: Trying to associate with SSID '...'
+wlan0: CTRL-EVENT-ASSOC-REJECT bssid=... status_code=1
+```
+
+The interface reports the random address, scanning keeps working, and every
+association is rejected. With the hardware address the same network joins at
+once.
+
+**The fix belongs in the driver, not in connman.** On the station interface,
+while it is down and not associated, close the SME session and reopen it with
+the new address. prima's deep-sleep resume path already reopens the session
+from `macAddressCurrent`. Branch `herrie/mako-3.4-prima-mac` (linux-shr) does
+this, and it was verified on mako-halium: it joined as `2a:2f:18:91:0e:9f`,
+the same per-network address on every join. Turning the option off per
+machine (meta-webos-ports `8273b9645`) is only the stopgap until the kernel
+carries the fix. flo's and a3-2015's prima `hdd_set_mac_address()` does not
+reopen the session either (checked on their linux-shr branches, 2026-11-11),
+so they need the same patch.
+
+**Check a new driver** before trusting connman's probe: set a random address
+with wlan0 down, bring it up, join a network, and look for `ASSOC-REJECT` or
+a failing 4-way handshake in wpa_supplicant's log. The probe alone cannot
+tell.
+
 ## Bluetooth
 
 LuneOS reaches the controller through **bluebinder**, which proxies the vendor BT HAL into a

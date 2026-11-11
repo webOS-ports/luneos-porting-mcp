@@ -126,6 +126,84 @@ ip -br link | grep -E "usb|enx"  # then: telnet 192.168.2.15
 lsusb | grep -iE "18d1|0e8d"     # raw enumeration
 ```
 
+### `offline` for good: adbd 35 needs FunctionFS AIO (kernel 3.15+)
+
+Since LuneOS moved from adbd 5.1.1 to 35.0.2, adbd submits its USB reads and
+writes through Linux AIO (`io_submit` on `/dev/usb-ffs/adb/ep1` and `ep2`).
+FunctionFS gained AIO in **3.15** (`usb: gadget: f_fs: add aio support`). On
+older kernels the endpoint files have no `aio_read`, so the 3.x aio core
+refuses every request with `EINVAL`. The device enumerates normally, with the
+booted system's product string rather than the initramfs' one, and then:
+
+```
+# host (adb server log, every ~5 s, forever)
+<serial>: connection terminated: write failed
+# device (journalctl -u android-tools-adbd)
+usb.cpp:300 USB event: FUNCTIONFS_ENABLE
+transport.cpp:1153 UsbFfs: connection terminated: failed to submit read: Invalid argument
+```
+
+`adb devices` shows `offline`; `adb reconnect` and reboots change nothing.
+First seen on mako-halium (3.4.113). Every kernel older than 3.15 is
+affected: the 3.4 and 3.10 Halium kernels (mako, flo, sm-t520, tenderloin,
+hammerhead, onyx, bullhead, a3-2015, athene, angler, goyavewifi). A device
+with working adb on such a kernel is running an image that still has adbd
+5.1.1, and its next image will break.
+
+**Check a kernel** (on the device, over SSH or from the initramfs shell):
+
+```sh
+grep -E ' (ffs_aio_cancel|ffs_epfile_aio_read|ffs_epfile_read_iter)' /proc/kallsyms
+```
+
+No match means no FunctionFS AIO. On newer kernels, module symbols carry a
+`$<hash>` suffix after the name, so do not anchor the pattern at the end of
+the line.
+
+**Two fixes, use both:**
+
+- **Kernel:** backport the f_fs AIO series. `herrie/tenderloin-3.4-gsi`
+  carries it:
+  - upstream's 3.13–3.15 f_fs commits (`add poll for endpoint 0`,
+    `remove loop from I/O function`, `add aio support`);
+  - the later f_fs fixes, up to 2024;
+  - `753746e827e3` ("fit the AIO path to the 3.4 aio core").
+
+  That last commit handles four ways the 3.4 aio core differs: `->ki_cancel`
+  runs without `ctx_lock`; readv/writev reach `->aio_read` synchronously;
+  short reads must copy only the bytes received; and the length must come
+  from the iovec. Port the f_fs commits as one block. Leave out the
+  tenderloin `msm72k_udc` commits next to them: those belong to tenderloin's
+  own USB controller driver.
+  Ported as local linux-shr branches `herrie/<machine>-3.4-ffs-aio` (mako,
+  sm-t520, hammerhead) and `herrie/<machine>-3.10-ffs-aio` (a3-2015,
+  goyavewifi). The 3.10 aio core needs its own adaptation:
+  - cancel must be registered with `kiocb_set_cancel_fn()`;
+  - each request must hold a reference to the process's `mm`, because the
+    3.10 aio context no longer does.
+
+  Verified on mako-halium: with the backport, stock adbd 35 connects over AIO
+  (`FUNCTIONFS_ENABLE`, no submit error) and `adb devices` shows the device.
+- **adbd:** meta-webos-ports patches adbd 35 to fall back to blocking
+  `read()`/`write()` on the endpoints when the first AIO read fails with
+  `EINVAL` (patch `0006` in `android-tools_35%.bbappend`). A kernel without
+  the backport still gets adb.
+- **Vendor f_fs:** CAF and vendor trees change `ffs_epfile_io` (round-up to
+  max packet size, `-EOVERFLOW`, `-ENODEV` once disabled, Spreadtrum's static
+  bounce buffers). The upstream series conflicts there. Keep the vendor
+  synchronous rules and add the AIO path beside them; do not let the
+  cherry-picks overwrite them.
+
+**adbd 35 makes a flaky UDC visible.** adbd 35 treats `FUNCTIONFS_DISABLE` or
+`UNBIND` as fatal and closes ep0. On android_usb kernels, closing ep0 unplugs
+the gadget and reopening it plugs it back in. A UDC driver that resets itself
+when the host is slow to enumerate (tenderloin's `msm72k_udc` "reset the PHY
+if no host shows up") can turn that into a reconnect loop.
+
+While adb is down, SSH over Wi-Fi is the quickest way in. Dev images bake the
+key from `LUNEOS_SSH_AUTHORIZED_KEYS` in local.conf into `/root/.ssh/`, and
+sshd accepts keys only.
+
 ### Two UDCs: never bind the gadget to `$(ls /sys/class/udc)`
 
 Both `android-gadget-setup` (meta-android, `write $GADGET_DIR/g1/UDC "$(ls /sys/class/udc)"`) and the initramfs (`ls /sys/class/udc | grep -v dummy | head -1`) assumed exactly one USB device controller. A stock config with `CONFIG_USB_DUMMY_HCD=y` registers a fake `dummy_udc.0` beside the real one (MP01: `musb-hdrc`). The first script wrote both names into `UDC`, the kernel rejected it and the normal image had **no adb at all**; the only trace is easy to read past:
