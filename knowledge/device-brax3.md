@@ -15,7 +15,8 @@ and **`SYSVIPC` poisons, `USER_NS` is clean** (soc-mediatek.md § Kernel). Same
 | Boot images | built (bitbake), both vendors | boot + init_boot + debug; never flashed |
 | Mali in Waydroid | patched module built host-side | r38p1 pid-namespace fix, interface identical to stock; not run |
 | Fastboot package | `init_boot` support added | the kit used to write `boot` only (§ Install) |
-| Everything on hardware | not run | no device attached yet |
+| Device survey | done 11 Nov 2026, adb, no root | unit on **iodéOS 6.3** (§ The first unit) — neither machine fits it |
+| Everything on hardware | not run | bootloader still locked |
 
 ## Platform facts
 
@@ -26,11 +27,11 @@ Iode trees (`Brax3_IodeOs/*`) and the UBports port (`Brax3_UbuntuTouchOs/*`).
 
 | Fact | Value |
 |---|---|
-| Codename | `brax3` (`PRODUCT_DEVICE` in `baseos_brax3.mk`); board `k6835v1_64`. The UBports port calls it `prithvi` — unverified which `ro.product.vendor.device` reports |
+| Codename | `ro.product.vendor.device` = **`BraX3`** (measured, iodéOS 6.3), while `ro.lineage.device` = `brax3` and BaseOS sets `PRODUCT_DEVICE := brax3`; the adaptation is `adaptations/BraX3` + a `brax3` symlink. Board `k6835v1_64`. The UBports port calls it `prithvi` |
 | SoC / GPU | MediaTek Dimensity 6300 = **MT6835**, Mali r38p1 (`mali_kbase_mt6835.ko`, built out of tree from BaseOS's `vendor/mediatek/kernel_modules`, not from the kernel tree) |
 | CPU | arm64 only (no 32-bit ABI in BaseOS), cortex-a55 variant, armv8.2-a+dotprod |
 | Panel | 720x1612, 67.93 x 152.09 mm (6.56", 269 ppi) in all four panel drivers shipped: huayin ft8057s, huike/huashi ili9883, truly td4160c (90 Hz). LineageOS density 280 |
-| Touch | FocalTech ft8057s (`focaltech_ft8057s.ko`), plus ilitek_v3 on other panel variants |
+| Touch | FocalTech ft8057s (`focaltech_ft8057s.ko`) or ilitek_v3 by panel; the surveyed unit has `ILITEK_TDDI` (0–719 x 0–1611) |
 | Keys | `mtk-pmic-keys`, `mtk-kpd` |
 | RAM / storage | 8 GB LPDDR4X, 256 GB (Brax spec page; the homepage says 6 GB), microSD. **Storage type is ambiguous:** the spec page says "UFS class", BaseOS's BoardConfig speaks of "every qualified brax3 eMMC part", and Brax's SP Flash package ships both `preloader_emmc.img` and `preloader_ufs.img` — assume batches differ. vendor_boot carries both `mtk-mmc.ko` and `ufs-mediatek-mod.ko`, so the initramfs handles either. userdata ~222 GiB, f2fs in BaseOS |
 | Cameras | rear 50 MP ov50k40 (AF) + 2 MP macro BF2257, front 5 MP GC05A2 (Brax spec page) |
@@ -193,11 +194,42 @@ Flash Tool package for Iode (`Brax3_IodeOs/brax3_spflash_vendor`: scatter,
 preloader, modem) but no boot images. Planned flow: q25's (installing.md § Flash
 steps per layout class), with `init_boot` flashed beside `boot` on the inactive slot.
 
+## The first unit (survey, 11 Nov 2026)
+
+`adb`, stock firmware, no root. The phone ran **iodéOS 6.3** (LineageOS 22,
+**Android 15**, `ro.lineage.version` `6.3-20250526-brax3`, `ro.board.api_level`
+202404), kernel **`5.15.148-android13-8-g21d774489385`** (built 17 Apr 2025) — neither
+vendor the machines target. Its exact kernel, `boot.img` and module sets are in
+`Brax3_IodeOs/device_brax_brax3-kernel` at **`79185b6`** (10 Jul 2025, "sync kernel"):
+the kernel banner matches `/proc/version` byte for byte and the 184 `/vendor/lib/modules`
+names match. On this firmware the second set lives in `/vendor/lib/modules`; the
+`/vendor_dlkm` mount is empty. The shell cannot read the `.ko` files (SELinux), so
+the repo copy is the way to check them.
+
+- **Against our 5.15.209 kernel: 312 of 379 would fail**, though `module_layout`
+  matches (0x0222dd63): scheduler and tracing CRCs moved between .148 and .209
+  (`runqueues`, `sched_setscheduler`, `wake_up_process`, `trace_event_*`), and the
+  modules import `__dynamic_no_printk`, which the 5.15.209 tree does not export. No
+  .148 source is published, so this firmware cannot be served; the phone has to be
+  updated to iodéOS 7.9 (or BaseOS) first, **before unlocking** (unlocking breaks OTA).
+- Stock `boot.img` (`79185b6`): header v4, `os_version` 13.0.0 / 2025-04, header
+  cmdline empty.
+- Bootloader **locked** (`ro.boot.flash.locked=1`, `verifiedbootstate=green`),
+  `sys.oem_unlock_allowed=1`; current slot `_a`.
+- **eMMC** (`mmcblk0`) on this unit. Partitions as listed above, plus `expdb`.
+- Keys `mtk-pmic-keys` (VOLUMEUP, POWER) and `mtk-kpd`; display 720x1612, density
+  280, 269.2 dpi, 60/90 Hz modes.
+- Radio is AIDL: `android.hardware.radio.{config,data,messaging,modem,network,sim,voice}`
+  on `slot1`/`slot2` (and `imsSlot*`), `persist.vendor.radio.msimmode=dsds`.
+- `ro.hardware.egl=meow`, `ro.hardware.hwcomposer=mtk_common`.
+- Without root, `/proc/cmdline`, `/proc/bootconfig` and `dmesg` are denied.
+
 ## Open issues
 
-- Read on the device: `ro.product.vendor.device` (`brax3` or `prithvi`),
-  `ro.vendor.build.version.sdk`, `uname -r` (must be `5.15.209-android13-8-gdd511ad2a748`),
-  the flashed `boot_a` header (os_version), whether `fastboot boot` works.
+- Read on the device, after the update to iodéOS 7.9: `uname -r` (must be
+  `5.15.211-android13-8-g63db33e5daa0` for `brax3-iode`), then the CRC check again;
+  with root or mtkclient, `/proc/cmdline` (does lk drop 20 characters?) and backups
+  of `boot`/`init_boot`/`vendor_boot`/`vbmeta*`/`dtbo`; whether `fastboot boot` works.
 - AIDL radio (`InterfaceType = aidl`): check ofono-binder-plugin and the RIL
   derivation in hal-userspace.md before expecting telephony.
 - Mali in Waydroid: the patched module is built and interface-checked, not run;
