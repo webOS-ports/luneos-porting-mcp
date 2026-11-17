@@ -30,7 +30,7 @@ this file holds what is MediaTek-only.
   (boot-images.md § Class 1 — legacy header v2).
 - **What lk does with the header cmdline is per SoC**: the MT6789 lk drops the first 20
   characters (q25, mp01 pad the front with 20 `?`); MT6877 and MT6771 pass it through
-  (radon, titanpocket); MT6835 is unmeasured (brax3 pads defensively). The table is in
+  (radon, titanpocket); MT6835 and MT6768 are unmeasured (brax3 and lagos pad defensively). The table is in
   kernel-config.md § The kernel command line. lk prints the cmdline it hands the kernel,
   so expdb confirms what arrived.
 - **`os_version`**: mp01 (2099-12) and radon reproduce the stock value and never write a
@@ -161,6 +161,12 @@ This is MediaTek-specific in practice: on the Qualcomm and Tensor ports the watc
   make an ACK build usable: on MT6789 an ACK kernel failed 344 of 344 stock modules,
   `module_layout` included, and q25/mp01/brax3 build the device's own mgk tree
   (kernel-build.md § Step 1: Check that the stock kernel really is GKI).
+- **Not every MediaTek phone ships mgk.** The moto g06 (MT6768, Android 15) runs Google's
+  own GKI build — `6.6.118-android15-8-g350f378eb496-ab14943902-4k`, kleaf on Google's
+  build host; the `-ab<build id>` is the tell — and ACK at that commit loads 427 of its
+  428 stock modules (the one fails on stock too), so it takes the generic
+  `linux-halium-gki_6.6.bb` (device-lagos.md). Read the version string before choosing
+  between ACK and the device tree.
 - **Toolchain: Google clang r416183b** (12.0.5), the stock kernel's own, on q25, mp01,
   radon and sm-t220 (sunfish and bramble use it too), through `GKI_CLANG_DIR:<machine>`.
 - **The KMI-poison list moves between MediaTek KMIs**: `CONFIG_USER_NS` on mgk

@@ -11,7 +11,7 @@ but for LuneOS device porting rather than legacy webOS app development.
 
 The knowledge was distilled from real ports and bring-ups: Pixels on GKI
 (bluejay, panther) and pre-GKI kernels (sargo, sunfish, bramble), MediaTek phones
-and tablets (mindphone, q25, mp01, brax3, radon, titanpocket, sm-t220), Qualcomm
+and tablets (mindphone, q25, mp01, brax3, lagos, radon, titanpocket, sm-t220), Qualcomm
 Tier B devices from 2015 to 2020 (a3-2015-halium, bullhead, athena, fajita, surya, vince),
 and a Spreadtrum tablet (goyavewifi). The
 device index in `architecture` lists each with its tier, kernel, vendor, GSI and
@@ -107,6 +107,7 @@ kernel, vendor, GSI and state for each.
 | `device-q25` | Zinwa Q25 / Q25 Pro | MediaTek MT6789 (G99) |
 | `device-mp01` | Minimal Phone MP01 | MediaTek MT6789 (G99) |
 | `device-brax3` | BraX3 | MediaTek MT6835 (Dimensity 6300) |
+| `device-lagos` | Motorola moto g06 | MediaTek MT6768 (G81) |
 | `device-radon` | FuriLabs FuriPhone FLX1s | MediaTek MT6877 |
 | `device-titanpocket` | Unihertz Titan Pocket | MediaTek MT6771 (P70) |
 | `device-sm-t220` | Samsung Galaxy Tab A7 Lite Wi-Fi | MediaTek MT8768T |
