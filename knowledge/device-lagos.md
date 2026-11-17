@@ -1,6 +1,6 @@
 # Device: lagos (Motorola moto g06, MT6768)
 
-Motorola moto g06 (`lagos`), MediaTek MT6768 (sold as Helio G81 / "MT6769"), Tier A on Google's own android15-6.6 GKI: ACK kernel KMI-verified host-side and boot images built; never flashed.
+Motorola moto g06 (`lagos`), MediaTek MT6768 (sold as Helio G81 / "MT6769"), Tier A on Google's own android15-6.6 GKI: runs LuneOS on hardware; the owner reported all hardware working on 17 Nov 2026.
 
 The first android15-6.6 port, and the first MediaTek device whose stock kernel is
 **Google's GKI build rather than MediaTek's mgk derivative** — so, unlike q25, mp01
@@ -10,14 +10,31 @@ vendor publishes every HAL as AIDL (composer3, audio core, radio, Bluetooth,
 sensors), although it still ships the legacy `hwcomposer` and `audio.primary`
 libraries the MediaTek ports use.
 
-## Status (as of 9 Nov 2026)
+## Status (as of 17 Nov 2026)
 
-| Area | State | Notes |
+On 17 Nov 2026 the owner reported "All hardware now works". That blanket
+statement is the only evidence for the rows marked *owner*. The newest device log
+analysed is the tester's of 15 Nov 2026, so fixes from 15 Nov on are covered by the
+statement, not by a log.
+
+| Area | State | Evidence |
 |---|---|---|
-| Kernel | built, KMI-verified host-side | 427/428 stock modules load-compatible; the 1 fails on stock too (§ Kernel) |
-| Boot images | built (bitbake) | boot + init_boot + debug; never flashed |
-| Test kit | rev 1 built, dry-run against a fake fastboot | `staging/lagos-staging` (§ Install) |
-| Everything on hardware | not run | no device attached yet |
+| Kernel, boot, container | works (hardware) | first boot 10 Nov: UI up, Android container up, 24 min without a reboot |
+| Display, UI, backlight | works (hardware) | `card0-DSI-1`, `lcd-backlight`; lock and unlock work |
+| Cutout | built, not checked | meta-smartphone 7b7f90ed8, `deviceinfo_display_cutouts="336 0 48 70"` |
+| Touch | works (hardware) | `chipone-tddi` |
+| Wi-Fi | works (hardware) | needed `CONFIG_RFKILL=y` (§ Kernel); online with the right time on 11 Nov |
+| Bluetooth | `hci0` up | needed the connac1x page-2 mask; pairing not recorded |
+| Modem, data, calls | works (hardware log, 14-15 Nov) | AIDL radio (ofono-binder-plugin 1.1.39); both slots registered; a 24-minute call |
+| SMS | no evidence | |
+| Audio | works (log, 15 Nov); owner | pulseaudio streams reach `droid-sink-primary` after the tinyxml2 fix (meta-smartphone c509a1742, meta-webos-ports 7da070b27) |
+| Call audio | owner | container audio HAL stubbed (meta-smartphone 5a58950b6) against the `ccci_aud` EBUSY flood; no log since |
+| FM radio | tuner path connects (log) | fmradiod retry flood fixed in fmradio 837a33c6 |
+| Camera | owner | "0 camera devices" fixed in meta-webos-ports 24bee0b2e (udev generator chown from `meta_init.rc`); no log since |
+| Fingerprint | works (owner, 17 Nov) | FPC1560, not Goodix; two biomd AIDL fixes, FuriLabs/biomd#2 |
+| Charging, battery | works (hardware) | capacity, status and charger readings correct |
+| GPS, sensors, suspend, vibrator, face unlock | no evidence | `IGnss` and sensorfwd run; nothing used or measured |
+| NFC | none | no NFC HAL in the vendor manifest |
 
 ## Platform facts
 
@@ -33,7 +50,7 @@ Read from the stock firmware `lagos_g_user_15_VVOB35.78-188_d845b5_release-keys_
 | Keys | `mtk-pmic-keys.ko`, `mtk-kpd.ko` (vendor_boot) |
 | Storage | **eMMC** (scatter `HW_STORAGE_EMMC`, `ro.vendor.mtk_emmc_support=1`); f2fs userdata, 45 GiB |
 | Connectivity | connac1x (`ro.vendor.bt.platform=connac1x`): `wmt_drv`, `wmt_chrdev_wifi`, `wlan_drv_gen4m_6768`, `bt_drv_connac1x`, `gps_drv_stp`, `fmradio_drv_mt6631` |
-| Other | Goodix fingerprint (`gf_tee.ko`, AIDL), dual SIM; no NFC HAL in the vendor manifest although an `init.vnd_lagos.nfc.rc` ships |
+| Other | FPC1560 fingerprint (`ro.vendor.fp.driver=qtech-fpc1560`; the vendor also loads Goodix's `gf_tee.ko`), dual SIM; no NFC HAL in the vendor manifest although an `init.vnd_lagos.nfc.rc` ships |
 | Vendor | Android 15: `ro.vendor.build.version.sdk=35`, `ro.board.api_level=202404`, `ro.board.first_api_level=30`, no `ro.vndk.version`; own `/vendor/lib64/libbase.so` |
 | Partitions | A/B, dynamic (`super` 8 GiB: system, system_ext, product, vendor, vendor_dlkm, system_dlkm, odm_dlkm, all EROFS); `boot` 64 MiB, `init_boot` 8 MiB, `vendor_boot` 64 MiB, `dtbo` 8 MiB |
 | AVB | vbmeta SHA256_RSA2048, flags 0; hash descriptors for `boot`, `init_boot`, `vendor_boot`, `dtbo`; chains `vbmeta_system` (2) and `vbmeta_vendor` (4) |
@@ -120,9 +137,11 @@ plus `hwcomposer.mt6768.so` still in `/vendor/lib64/hw`), `audio.core` V2
 (`android.hardware.audio.service-aidl.mediatek`, with `audio.primary.mt6768.so` still
 present), radio V3 per slot plus `mtkradioex`, `IBluetoothHci`, sensors V2, health V3,
 gnss V4. Tier 1 (`lagos-deviceinfo`): key devices by name, dpi 260, pixel ratio 1.6,
-`force_hwc2`, 48 kHz. Not carried: `hybris_prefer_vndk` (an A12-vendor libbase gap;
-this vendor ships its own libbase); the connac1x bluebinder mask (try first if hci0
-fails).
+`force_hwc2`, the connac1x bluebinder page-2 mask (without it `hci0` fails with
+`Opcode 0x0c77 failed: -56`), and `deviceinfo_pulseaudio_vendor_libtinyxml2`, the
+audio fix (pulseaudio's droid modules crashed on a tinyxml2 layout mismatch).
+`hybris_prefer_vndk` was tried, measured to change nothing and dropped.
+`deviceinfo_audio_sample_rate` no longer does anything.
 
 Module loading: the vendor has the MediaTek GKI loader (`insmod_sh` with
 `init.insmod.mt6768.cfg` = `modprobe|*`), which `mount-android.sh`'s default
@@ -135,9 +154,9 @@ Module loading: the vendor has the MediaTek GKI loader (`insmod_sh` with
 | `meta-android/recipes-kernel/linux-halium-gki/linux-halium-gki_6.6.bb` + `linux-halium-gki-6.6/luneos_defconfig` | the android15-6.6 kernel; `LUNEOS_KERNEL_FRAGMENT = "0"` builds the baseline; `do_configure` fails if a fragment line or `DEBUG_INFO_BTF_MODULES` drops out |
 | `meta-motorola/conf/machine/lagos.conf` | boot images only; `PREFERRED_VERSION_linux-halium-gki = "6.6%"` |
 | `meta-motorola/recipes-core/luneos-device-config/...` | `lagos-deviceinfo`, installed as `adaptations/lagos` |
-| `conf/local.conf` | `GKI_CLANG_DIR:lagos` = `.../clang-r510928` |
+| `gki-clang.bbclass` | fetches android-clang r510928 (meta-smartphone 7bc9eabd2); `GKI_CLANG_DIR` in local.conf is no longer needed |
 
-Branch `herrie/lagos` in `Herrie82/meta-smartphone`.
+The work is on meta-smartphone `herrie/20261112`; e839b4ed2 is in shr `wrynose`.
 
 ```sh
 MACHINE=lagos bitbake luneos-bootimg-gki
@@ -146,7 +165,7 @@ MACHINE=halium-arm64 bitbake luneos-dev-image
 
 ## Install
 
-Not yet done on hardware. A remote-tester kit exists (rev 1, 9 Nov 2026,
+Done on hardware by a remote tester with kit revs 1-3. The kit (rev 1, 9 Nov 2026,
 `~/webos/LuneOS/staging/lagos-staging/`, README there). It follows panther's
 A13-launch flow on MediaTek (installing.md, soc-mediatek.md):
 
@@ -202,8 +221,9 @@ Other rules: whether `fastboot boot` works is unmeasured (the kit's
   meta-webos-ports 24b1aadcb (android-tools 35.0.2, 31 Oct 2026), adbd is
   split into `android-tools-adbd`, and `initramfs-android-image.bb` still
   installs only `android-tools`. adbd 35 also requires key approval from
-  LuneOS's devmode service, which the initramfs lacks. Not fixed tree-wide;
-  lagos drops `android-tools` from the initramfs instead.
+  LuneOS's devmode service, which the initramfs lacks. meta-smartphone
+  8771b3ac6 (16 Nov) puts a working adbd back (`android-tools-adbd-initramfs`,
+  `ANDROID_INITRAMFS_DEBUG_ADBD`); lagos keeps it at "0" for size.
 - **Size.** With `INITRAMFS_DEBUG_SHELL=1` and android-tools, init_boot is
   10,350,592 B against an 8 MiB partition. Without android-tools it is
   4,722,688 B.
@@ -212,16 +232,14 @@ Other rules: whether `fastboot boot` works is unmeasured (the kit's
 
 ## Open issues
 
-- Read on the device: `uname -r` under Android (should be the stock string above),
-  whether `fastboot boot` works, the unlock flow.
+- Not checked on hardware: the cutout, SMS, GPS fix, sensors, system suspend,
+  vibrator, face unlock. No log yet shows camera or call audio working.
+- Load average about 15: MediaTek watchdog/IPI kernel threads in D state, no CPU use.
+- `org.webosports.service.ipkg` (Preware) SIGSEGV at 364 s in the 15 Nov log; no core.
+- Journal gaps, blamed on the stock bootloader's `initcall_debug=1`.
+- FuriLabs/biomd#2 (the AIDL fixes) is open upstream.
 - Whether lk drops the first 20 cmdline characters (`oem dump_pstore_log` shows
   the "Kernel command line" that arrived).
-- No recipe ships our `bluetooth.ko` / `hci_vhci.ko`; stock has bluetooth only in
-  `system_dlkm`, which nothing on Halium loads. bluebinder also needs AIDL
-  `IBluetoothHci` (as on bluejay).
-- Display: composer3 is AIDL, but the passthrough `hwcomposer.mt6768.so` is present;
-  `force_hwc2` assumes the MediaTek HWC2 path works as on the MP01.
-- Radio is AIDL (`IRadio*/slot1,2`): check ofono-binder-plugin's AIDL support.
 
 ## Sources
 

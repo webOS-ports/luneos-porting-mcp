@@ -1,25 +1,34 @@
 # Device: titanpocket (Unihertz Titan Pocket, MediaTek MT6771)
 
-Unihertz Titan Pocket (`titanpocket`), MediaTek MT6771 (Helio P70), Tier B on its Android 11 vendor: boots to the UI with a source-built kernel; subsystems in bring-up.
+Unihertz Titan Pocket (`titanpocket`), MediaTek MT6771 (Helio P70), Tier B on its Android 11 vendor: runs LuneOS daily with a source-built kernel; the owner calls it working (17 Nov 2026).
 
 The first kernel ever booted from its source tree: Unihertz publish no kernel source, and the Ubuntu Touch port for this phone still packs the stock prebuilt kernel. The tree is TheKit's reverse-engineered MediaTek ALPS 4.14. It is also the device that showed Tier B has an ABI to keep: a force-loaded stock Wi-Fi module panicked a kernel whose config had moved a struct (kmi-crc-matching.md § Struct layouts).
 
-## Status (as of 6 Oct 2026)
+## Status (as of 17 Nov 2026)
+
+*owner* = confirmed by the owner or the tester on the phone; *measured* = read on
+the phone over adb.
 
 | Area | State | Notes |
 |---|---|---|
-| Kernel boot, container | works (hardware) | |
+| Kernel boot, container | works (measured, 16 Nov) | no failed units, Android container up |
 | Display / UI | works | brightness was inverted until the CP2166 backlight fix |
-| Keyboard | works | Pocket's own AW9523 key matrix (all 27 reported key pairs match); Fn acts as Ctrl |
-| Touch | driver probes | Goodix GT1151QM |
-| Wi-Fi | connects in the 5 Oct log | WPA handshake completed; a separate report of the AP rejecting the handshake is not explained |
+| Rotation | **breaks after screen-off** (16 Nov) | the SCP sensor hub repeats one frozen accelerometer sample; only a reboot clears it |
+| Light sensor | generator sets `EnableALS` (11 Nov) | not confirmed on the Pocket |
+| LED, charge light, keyboard backlight, torch | work (owner) | torch on battery fixed in meta-smartphone 429b72f0d |
+| Keyboard | works (owner, 11 Nov) | AW9523 key matrix; Fn acts as Ctrl; kbdscroll in `MACHINE_FEATURES` (654c7b2a9) |
+| Touch | works | Goodix GT1151QM |
+| Wi-Fi | works (measured, 13-16 Nov) | |
 | Bluetooth | `hci0` present | not tested further |
-| Modem / telephony | `/ril_0` Powered | ofonod segfaulted on SIMs with an ISIM app (VoLTE SIMs); fixed in a separately shipped ofono build |
-| Audio | fails | `module-droid-card` initialisation failed in the 5 Oct log |
-| Camera | both sensors announced | "announcing 2 droid cameras"; no photo taken yet |
-| Fingerprint | sensor detected | Sunwave, `read chip is ok: 0x8201`; enrol untested |
-| NFC | untested since fix | polling restricted to NFC-A/B |
-| GPS, charging | untested | battery driver registers |
+| Modem / telephony | `/ril_0` Powered (6 Oct) | ofonod ISIM segfault fixed in ofono; calls and SMS not checked |
+| Audio | works (owner, 13 Oct) | FS16xx amplifier fix (d3d77ad26); the speaker crackle on the owner's unit is the speaker itself, headphones are clean |
+| Camera | works (owner, 11 Nov) | rear rotated 180 in the adaptation (cef0b0da6) |
+| Fingerprint | works (owner, 15 Nov) | Sunwave; TrustKernel storage fix (cc6fec764, 63369079a); 5 of 5 enrolments |
+| NFC | up (16 Nov) | no tag read on the Pocket yet |
+| FM radio | works | scans and plays (654c7b2a9) |
+| Charging, battery | works (measured, 14 Nov) | OZ8806 gauge (36bea6c9d) agrees with the percentage overnight |
+| Suspend | works (measured, 14 Nov) | 99.5% asleep, 25.8 mA average; about 117 mA while Wi-Fi stays up, so Wi-Fi drops after 15 min |
+| GPS | untested | |
 
 ## Platform facts
 
@@ -205,14 +214,13 @@ gave up for the boot. biomd now waits up to 30 s.
 
 ## Open issues
 
-- Audio: `module-droid-card` fails to initialise.
-- Camera capture, fingerprint enrol, NFC tag reads, GPS: untested.
-- Wi-Fi: one report of a rejected handshake against a log that shows a completed one.
+- Rotation: the accelerometer freezes after a screen-off until a reboot (SCP sensor hub).
+- NFC tag reads, GPS, Bluetooth use, calls and SMS: not checked.
 - Keyboard punctuation unverified: Qt reads only `EV_KEY`, never `MSC_SCAN` (as on q25), so
   audit what the driver reports.
-- `MACHINE_FEATURES` lacks `camera-rear`/`camera-front`.
-- Expect the display scaling (grid unit, device pixel ratio) to need tuning by eye in the
-  Tier 1 adaptation, as q25's 720x720 did.
+- webos-keyboard logs every keystroke in plain text (16 Nov); fix proposed, not confirmed.
+- The owner's unit: the USB-C socket's CC line flaps, so USB drops constantly (hardware).
+- Display scaling (grid unit, device pixel ratio) not tuned by eye yet.
 
 ## Device-specific traps
 

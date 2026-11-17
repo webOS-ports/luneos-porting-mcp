@@ -12,9 +12,21 @@ for a kernel config is the vendor whose modules the device loads, not the OEM
 (kmi-crc-matching.md), and read *every* fstab the vendor ships (connectivity.md §
 Modem failures on the Android side).
 
-## Status (as of 25 Sep 2026)
+## Status (as of 17 Nov 2026)
 
-Hardware results are from kit rev 9.
+The owner reported sunfish as working on 17 Nov 2026, without naming
+subsystems or the kit tested. No log since 25 Sep (kit rev 9) is on record, so
+the table below is still the 25 Sep result. Since then, only builds:
+
+- the release kit `sunfish_20261116.zip` and its debug twin (adbd that accepts any
+  computer, plus telnetd; meta-webos-ports 9f12e3d39);
+- the device's own stub list in its image (meta-smartphone 4cbb25b27);
+- WireGuard (meta-smartphone 6b05a59d4, meta-webos-ports d49665f16);
+- gbinder's `ApiLevel` taken from the vendor (meta-webos-ports 053578e6a), the NFC
+  fix below;
+- the fetched android-clang (meta-smartphone 7bc9eabd2), not yet built for sunfish.
+
+Hardware results, kit rev 9 (25 Sep 2026):
 
 | Area | State | Notes |
 |---|---|---|

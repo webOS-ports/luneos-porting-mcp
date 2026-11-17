@@ -7,21 +7,29 @@ The first android13-5.15 MediaTek port and the first MediaTek device with an
 and **`SYSVIPC` poisons, `USER_NS` is clean** (soc-mediatek.md § Kernel). Same
 `meta-zinwa` shape otherwise: device tree kernel, stock vendor modules, boot images only.
 
-## Status (as of 11 Nov 2026)
+## Status (as of 17 Nov 2026)
+
+The owner calls the BraX3 working (17 Nov 2026). *owner* = confirmed by the owner
+on the phone; *log* = seen in the phone's logs only; *built* = not run on the phone.
 
 | Area | State | Notes |
 |---|---|---|
 | Kernel | **boots** (`brax3-iode`) | `uname -r` `5.15.211-android13-8-g63db33e5daa0`, the iodéOS 7.9 string |
-| Boot images | flashed | debug `boot_a` + `init_boot_a`; the normal `boot.img` not yet tried |
-| Install | done, with a bootloop on the way | § Install: the unlock-after-OTA trap |
-| UI, Wi-Fi, audio, battery, brightness, flashlight | work | owner-confirmed 11 Nov 2026 |
-| Bluetooth | works | needed the connac1x page-2 mask (§ First LuneOS boot) |
-| Camera | works | needed the gst-droid gate fix for a vendor without OMX |
-| Light sensor, rounded corners, notch | work | deviceinfo keys |
-| Telephony | modems up, SIM untested | AIDL radio; generator support added |
-| Fingerprint | **fails at Gatekeeper enrol** | sensor, HAL and biomd fine (§ Fingerprint) |
-| Mali (our module) | loaded | Waydroid itself not run |
-| GPS, suspend, NFC | not checked | |
+| Boot images | normal `boot.img` + `init_boot` (log, 16 Nov) | `boot-debug.img` cannot work here: lk takes the ramdisk from `init_boot` only (§ Open issues) |
+| Boot time | 40 s, was 76 s (log, 13 Nov) | composer3 check, mem-sleep, wlan fixes |
+| Install | done; a second unit (iodéOS 7.3) bootlooped first, then booted (16 Nov) | cause of its bootloop not found |
+| UI, Wi-Fi, audio, battery, brightness, flashlight | work (owner, 11 Nov) | audio HAL `/dev/ccci_aud` loop fixed (meta-webos-ports c7f90204c, vendor `ueventd.rc`) |
+| Bluetooth | works (owner) | hands-free with a headset on a phonesim call (13 Nov) |
+| Camera | works (owner, 11 Nov) | |
+| Light sensor | dims and brightens (log, 17 Nov) | needs luna-displaymanager PR #15 (lux from QLightSensor, held every 250 ms), not yet in an image; `deviceinfo_als_calibration` unset |
+| Rounded corners, notch | work (owner) | |
+| eSIM | works (owner + log, 14-15 Nov) | profile downloaded, slot 2 registered; enable/disable needs a card reset (ofono 6b5bf59dc, 0ac89b31c; ofono-binder-plugin 52d6f2031) |
+| Physical SIM, real calls, SMS, mobile data | no evidence | only phonesim calls tested |
+| Fingerprint | enrols (owner, 11 Nov) | the cause was libgbinder (NULL buffers given offsets); unlock with a finger not checked |
+| Waydroid | works, software rendering (owner, 12 Nov) | ANGLE on llvmpipe; Mali would need Android 16 Halium vendor images |
+| Suspend | regressed | 13 Nov: asleep 88.8% unplugged; 16 Nov: 0 suspends in 2 days, `bt_drv` wakeups; fix meta-smartphone 8928dbecd built, not run here |
+| Recovery | key combination works (17 Nov) | § Recovery |
+| GPS, NFC, haptics (LunaHaptics) | not checked | |
 
 ## Platform facts
 
@@ -143,8 +151,36 @@ os_version 13.0.0/2023-05; `init_boot.img` v4, ramdisk 6,280,221 B, magic
 - Cmdline: the 20 `?` padding, carried defensively; MT6835 unmeasured
   (soc-mediatek.md § Boot chain: preloader and lk). BaseOS's `bootopt=64S3,32N2,64N2`
   lives in vendor_boot, which stays stock.
-- The debug image is kernel + ramdisk in `boot` (gki_bootimg.bbclass), in case
-  `fastboot boot` does not exist (soc-mediatek.md § Boot chain: preloader and lk).
+- The debug image is kernel + ramdisk in `boot` (gki_bootimg.bbclass), but lk
+  takes the ramdisk from `init_boot` and ignores the one in `boot` (16 Nov 2026),
+  so it does not work here. A debug ramdisk goes in `init_boot`, as legacy lz4.
+
+### Recovery (17 Nov 2026)
+
+How it works and why our ramdisk broke it: boot-images.md § Recovery on a GKI device.
+The BraX3 specifics:
+
+- **Where recovery lives:** iodéOS 7.9's `vendor_boot` (v4) has one PLATFORM
+  fragment, about 29.7 MB LZ4 legacy, that carries all of recovery. `boot.img` is
+  the kernel only, and `init_boot.img` holds the generic ramdisk. LuneOS leaves
+  vendor_boot stock (both slots match the 7.9 package byte for byte).
+- **How lk signals the boot:** a normal boot has `androidboot.force_normal_boot =
+  "1"` in `/proc/bootconfig`, among 11 `androidboot.*` values. The cmdline carries
+  none.
+- **Entering recovery:** hold **Volume Up** and press **Power** at power-on. lk logs
+  `kpd_hw_recovery_key = 17`, the same hardware key as `kpd_hw_rstkey`, whose
+  software code is 115 (`KEY_VOLUMEUP`).
+- **Leaving it:** iodéOS recovery's **Reboot system now** returns to LuneOS. Before `init.sh` learned to hand over (meta-android
+  `initramfs-scripts-halium`, 17 Nov 2026), the key combination booted LuneOS.
+- **A reboot to recovery from LuneOS does not work.** lk ignored both requests:
+  - The kernel's `reboot(..., "recovery")`: the device tree's reboot-mode node puts
+    `mode-recovery = 2` at watchdog offset 0x24 under mask 0xf. lk then logged
+    `NONRST_REG2: 0x2C002000` with the low nibble 0, and `lk boot mode = 0`.
+  - `boot-recovery` written to `misc`'s command field: lk neither acted on it nor
+    cleared it.
+  - Stock recovery's fstab lists both `/para` and `/misc`; `para` is untried.
+- **lk's own log** of the current boot is `/proc/pl_lk`; look for `lk boot mode`,
+  `BOOT_REASON` and the `[RGU]` registers.
 
 ## Vendor and GSI
 
@@ -242,12 +278,12 @@ steps per layout class), with `init_boot` flashed beside `boot` on the inactive 
 | Subsystem | Problem | Fix |
 |---|---|---|
 | Bluetooth | `hciconfig hci0 up` fails: the connac1x controller rejects Read Synchronization Train Parameters (0x0077), which it advertises (btmon) | `deviceinfo_bluebinder_ext_features_page_2_mask="0x0400000000000000"`, the mp01/q25 value (`a747e2c0`; connectivity.md § Finding a controller quirk with btmon) |
-| Light sensor | `ls98xx_als` is in the sensors HAL list only; `50-luna-platform` wrote `EnableALS=false` | `deviceinfo_has_als="true"` (`a747e2c0`); sensorfw's hybris ALS adaptor serves it, as on q25 |
-| Notch | — | `deviceinfo_display_cutouts="280 0 161 46"`, from `dumpsys display` (`f6f5fe2b`) |
-| Rounded corners | the vendor declares none | `deviceinfo_display_corner_radii="75"`, **copied from radon at the owner's direction, not measured** (`90b47663`) |
+| Light sensor | `ls98xx_als` is in the sensors HAL list only; `50-luna-platform` wrote `EnableALS=false` | `deviceinfo_has_als="true"` (meta-smartphone `776d62a68`); sensorfw's hybris ALS adaptor serves it, as on q25 |
+| Notch | — | `deviceinfo_display_cutouts="280 0 161 46"`, from `dumpsys display` (meta-smartphone `776d62a68`) |
+| Rounded corners | the vendor declares none | `deviceinfo_display_corner_radii="75"`, **copied from radon at the owner's direction, not measured** (meta-smartphone `776d62a68`) |
 | Camera | the gst-droid gate never opened: this vendor ships Codec2 only, no OMX, so `IOmxStore` never registers, and the camera app found no `DroidCameraFactory` | the gate opens when no VINTF manifest declares OMX (meta-webos-ports `4154e54bf`; audio-media.md § gst-droid gate). The HAL lists 3 cameras |
 | USB gadget HAL | `android.hardware.usb.gadget-service.mediatek` aborts every ~5 s (no configfs setup: LuneOS owns the gadget); 348 coredumps in half an hour | stubbed via `stubbed-services.d/brax3` + a `BraX3` link (`d1aa14ec`; hal-userspace.md § Stubbing a service vs not starting it) |
-| Telephony | the radio HAL is AIDL only; no modem at all | AIDL support in `40-ofono-binder` and `ofono-binder-wait.sh` (meta-webos-ports `2b0e9eb70`; connectivity.md § AIDL radio HALs); `deviceinfo_binder_technologies="gsm,umts,lte,nr"` because `ro.vendor.mtk_ps1_rat` is `N/Lf/Lt/W/G` and the modem firmware is `MOLY.NR17…` (`90b47663`) |
+| Telephony | the radio HAL is AIDL only; no modem at all | AIDL support in `40-ofono-binder` and `ofono-binder-wait.sh` (meta-webos-ports `2b0e9eb70`; connectivity.md § AIDL radio HALs); `deviceinfo_binder_technologies="gsm,umts,lte,nr"` because `ro.vendor.mtk_ps1_rat` is `N/Lf/Lt/W/G` and the modem firmware is `MOLY.NR17…` (meta-smartphone `776d62a68`) |
 
 Telephony state: `/ril_0` and `/ril_1` are both Powered and Online, and
 `ofono-binder-wait` reports both slots at once. ofono logs `Power request failed:
@@ -314,13 +350,28 @@ the repo copy is the way to check them.
 
 ## Open issues
 
-- Fingerprint enrolment (§ Fingerprint).
-- Telephony with a SIM: registration, calls, data, the second slot.
-- Switch `boot_a` from the debug image to the normal `boot.img`.
+- Suspend: `bt_drv` wakeups emptied the battery overnight (16 Nov). The vhci fix
+  (meta-smartphone 8928dbecd) and the health HAL wake alarm removal (9fb425f9d)
+  are not yet run on the BraX3.
+- Physical SIM, calls on a real network, SMS, mobile data; signal strength read 0
+  and the radio technology blank on the eSIM at first (14 Nov).
+- Fingerprint unlock (enrolment works).
+- Light sensor: luna-displaymanager PR #15 and its SRCREV bump; the
+  `deviceinfo_als_calibration` reference measurement.
+- Reboot to recovery from LuneOS: lk ignores the kernel's reboot reason and `misc`
+  (§ Recovery). Only the key combination works.
+- Slot b cannot boot: its partitions in `super` are empty, `fastboot set_active b`
+  is refused.
+- `boot-debug.img` is unusable: a debug ramdisk must go in `init_boot` as legacy lz4
+  (zstd falls into recovery); no RNDIS (use `ecm`); no `telnetd` in busybox;
+  `initrd_log_fail` would overwrite `init_boot_a`.
+- Codec2 HAL `android.hardware.media.c2@1.2-mediatek-64b` killed with SIGSYS (11 Nov).
+- Battery charge counter stuck at 4964000 µAh.
+- Waydroid: software rendering only; the Mesa llvmpipe fix still needs its MR;
+  systemui crashes 4 times at boot.
 - `/proc/cmdline`: does the MT6835 lk drop 20 characters?
-- GPS, suspend, NFC; haptics through LunaHaptics' nyx path; `mtk-bt-bringup.sh` does
-  not recognise an AIDL Bluetooth HAL.
-- Mali in Waydroid: our module loads; Waydroid itself not run.
+- GPS, NFC; haptics through LunaHaptics' nyx path; `mtk-bt-bringup.sh` does not
+  recognise an AIDL Bluetooth HAL.
 - v4l2loopback (§ Kernel).
 - Move the kernel to `shr-distribution/linux` as `brax3/5.15.209/lune`.
 
