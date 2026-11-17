@@ -158,6 +158,8 @@ added the option.
 The LuneOS initramfs reads the flag too: its `init.sh` boots Android recovery when
 `/proc/cmdline` lacks `skip_initramfs` **and** `/recovery/init` exists, so a ramdisk that
 carries an Android recovery boots into it on a bootloader that does not pass the flag.
+That is the Android 9 convention only; GKI devices signal recovery differently
+(§ Recovery on a GKI device).
 
 ---
 
@@ -201,6 +203,73 @@ of gzip is the escape hatch if the ramdisk grows, but it must be **legacy** lz4 
 the vendor ramdisk's compression (debugging.md § 1.10 Ramdisk compression must match). The debug image is self-contained
 (kernel + ramdisk + `enable_adb`), so it works regardless of what the bootloader does
 with `init_boot` during `fastboot boot`.
+
+---
+
+## Recovery on a GKI device (classes 2 and 3)
+
+There is no recovery partition. Stock Android moves recovery's resources into the
+vendor ramdisk (`BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT`): `/system/bin/recovery`,
+`init.recovery.<hw>.rc`, `res/`, minadbd, fastbootd and the recovery HALs. On the
+BraX3 they sit in vendor_boot's single PLATFORM fragment, so they are in the merged
+ramdisk on **every** boot, normal or not. On a device whose vendor_boot has a separate
+RECOVERY-type fragment, the bootloader loads that fragment only for a recovery boot.
+
+Android's first-stage init, in the generic ramdisk, makes the choice:
+
+- **Normal boot:** the bootloader passes `androidboot.force_normal_boot=1`, in
+  `/proc/bootconfig` from Android 12 (`androidboot.force_normal_boot = "1"`), on the
+  cmdline on Android 10 and 11. Init switches to `first_stage_ramdisk` and boots
+  Android.
+- **Recovery boot** (key combination, or a reboot to recovery that the bootloader
+  honours): the flag is absent. With `/system/bin/recovery` present, init stays in the
+  ramdisk and starts recovery.
+
+Our initramfs replaces the generic ramdisk, and with it that init. Before the fix
+every recovery boot came up as LuneOS: the vendor's recovery was still in the ramdisk,
+but nothing started it. `init.sh` now makes the same decision right after mounting
+`/proc` (meta-android `initramfs-scripts-halium`, `android_recovery_requested`):
+recovery when the vendor's `/system/bin/recovery` and `/system/bin/init` are present,
+`skip_initramfs` is not set, and `force_normal_boot=1` is in neither bootconfig nor the
+cmdline. It then execs the vendor's `/system/bin/init`, which also runs as first stage.
+
+**Ours replaces vendor ramdisk entries, so put them back before the exec.** Later cpio
+entries win, so our top-level entries replace the vendor's:
+
+| Entry | Vendor ramdisk | Ours | Effect on recovery if left |
+|---|---|---|---|
+| `/etc` | → `/system/etc` | directory | no `recovery.fstab`, no `cgroups.json`; `ueventd` cannot get a process group, init reboots after its 4th try (black screen, reboot ~20 s) |
+| `/bin` | → `/system/bin` | → `usr/bin` | recovery's commands resolve to busybox |
+| `system/bin/modprobe` | → `toolbox` | `pkvm-modprobe` | ours is for the kernel's pKVM early modules, before `/init` |
+| `/init` | → `/system/bin/init` | our script | harmless: nothing in recovery runs `/init` by path |
+
+`init.sh` relinks `/etc`, `/bin` and `modprobe` and creates `/second_stage_resources`,
+`/debug_ramdisk` and `/metadata`, which first-stage init mounts over.
+
+**Why it cannot misfire on a normal boot:**
+
+- Where the vendor ramdisk carries recovery, stock Android relies on the same flag, so
+  the bootloader must set it on every normal boot.
+- A non-GKI device has no vendor ramdisk: ours is the whole ramdisk, and it ships no
+  `/system/bin/recovery`.
+- An Android 11 device keeps recovery in boot's own ramdisk, which ours replaced, so
+  it has no `/system/bin/recovery` either.
+- A kernel without `CONFIG_BOOT_CONFIG` (bootconfig arrived in 5.10; bramble's 4.19
+  has none) would hide a flag passed in bootconfig. So the check also requires the
+  bootloader's `androidboot.*` values to be visible at all, in bootconfig or on the
+  cmdline. If none are, it boots LuneOS as before.
+
+**Testing it:**
+
+- Enter recovery with the key combination first. A reboot to recovery from LuneOS
+  depends on the bootloader honouring the kernel's reboot reason or `boot-recovery` in
+  `misc`, and the BraX3's lk honours neither (device-brax3.md § Recovery).
+- If recovery dies, its kernel log survives in pstore. Mount it with
+  `mount -t pstore pstore /sys/fs/pstore` and read `console-ramoops-0`. The line
+  `initrd: no androidboot.force_normal_boot, starting the vendor's recovery` marks the
+  hand-over.
+- Never offer **Factory reset** in recovery to a user: LuneOS's root filesystem lives on
+  userdata.
 
 ---
 
