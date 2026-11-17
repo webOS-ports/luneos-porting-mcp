@@ -16,6 +16,7 @@ libraries the MediaTek ports use.
 |---|---|---|
 | Kernel | built, KMI-verified host-side | 427/428 stock modules load-compatible; the 1 fails on stock too (§ Kernel) |
 | Boot images | built (bitbake) | boot + init_boot + debug; never flashed |
+| Test kit | rev 1 built, dry-run against a fake fastboot | `staging/lagos-staging` (§ Install) |
 | Everything on hardware | not run | no device attached yet |
 
 ## Platform facts
@@ -105,8 +106,8 @@ Built by bitbake (9 Nov 2026), all header v4 / 1584, `os_version` 0 as stock:
 | File | Bytes | Content |
 |---|---|---|
 | `boot-lagos-luneos.img` | 14,974,976 | kernel 14,968,357 B (gzip, = deployed `Image.gz`), ramdisk 0 |
-| `init_boot-lagos-luneos.img` | 4,718,592 | ramdisk 4,712,494 B, LZ4 legacy; ~3.5 MiB headroom in 8 MiB |
-| `boot-lagos-luneos-debug.img` | 19,689,472 | kernel + ramdisk + `enable_adb` |
+| `init_boot-lagos-luneos.img` | 4,722,688 | ramdisk LZ4 legacy, debug shell on, no android-tools; ~3.5 MiB headroom in 8 MiB |
+| `boot-lagos-luneos-debug.img` | 19,693,568 | kernel + ramdisk + `enable_adb` (the kit's `try-boot` image) |
 
 The bitbake kernel's `Module.symvers` is CRC-identical to the host build
 (same 1 stock-identical failure), and `kernel-config` has every fragment line.
@@ -145,19 +146,76 @@ MACHINE=halium-arm64 bitbake luneos-dev-image
 
 ## Install
 
-Not yet done. Follow panther's A13-launch flow on MediaTek (installing.md, soc-mediatek.md):
-unlock (the method for this model is unverified), vbmeta with verification off (`--flags 3`;
-stock vbmeta hashes `boot` and `init_boot`), flash `boot` and `init_boot`, rootfs via a
-prefilled `userdata` image. Motorola's own `flashall.sh` is fastboot-based
-(`fastboot flash boot_a …`), so this lk has fastboot; whether it implements
-`fastboot boot` is unmeasured. Never flash the package's preloader. Respect
+Not yet done on hardware. A remote-tester kit exists (rev 1, 9 Nov 2026,
+`~/webos/LuneOS/staging/lagos-staging/`, README there). It follows panther's
+A13-launch flow on MediaTek (installing.md, soc-mediatek.md):
+
+- vbmeta with verification off (the stock `vbmeta.img`, 8192 B, flags set to 3);
+- `boot` and `init_boot` flashed to the **current slot only**;
+- the rootfs as a prefilled 6 GB `userdata` image (generic halium-arm64 rootfs
+  with the lagos deviceinfo added, plus the Halium 16 GSI).
+
+The variants differ only in the boot-header command line: `enable_adb` for
+debug, and `initrd_log_fail initrd_log_part=blackbox` for faillog.
+
+Read from the stock lk (`strings lk.img`) and the firmware package:
+
+- **Fastboot keys.** "Enable fastboot mode (only down keys are pressed)":
+  Volume Down at power-on. Volume Up gives recovery.
+- **Unlock.** `flashing get_unlock_ability` and `flashing unlock` exist, with
+  an on-screen confirm (Volume Up = yes). `oem unlock_raw_data` also exists,
+  and the string "oem key and dm_cert key are mismatch" suggests a Motorola
+  code may be needed. Unverified.
+- **Orange state** waits 5 s ("Your device will boot in 5 seconds"), with no
+  key press needed.
+- **Logs over fastboot.** `oem dump_pstore_log` (last kernel console) and
+  `oem dump_pllk_log` (preloader+lk). Motorola's own `get-fastboot-log.sh` in
+  the package uses both, and `conv-fastboot-log.sh` joins the
+  `(bootloader) ` chunks. This is the log channel that needs no mtkclient; the
+  ramoops address itself is unknown (no node in the dtb, lk sets it up at
+  runtime: "pstore: addr=0x%X size=0x%X").
+- **A/B retries.** lk tracks them: `getvar slot-successful:<s>`,
+  `slot-retry-count:<s>`, "AB_retry_count". The kit never runs `set_active`,
+  which would clear the slot-successful flag Android set.
+- **`flashall.sh` runs `fastboot erase expdb`**, so dump expdb before any
+  stock reflash. It flashes `_a` explicitly and runs `set_active a`.
+- **Spare log partition: `blackbox`** (128 MiB at 0xfca2000, ext4, Motorola's
+  logs, `formattable` in the stock fstab). `initrd_log_part` must be set:
+  without it, init.sh writes the fail/progress records to
+  `init_boot_a`/`init_boot_b`, which on lagos hold the initramfs.
+
+Other rules: whether `fastboot boot` works is unmeasured (the kit's
+`try-boot.sh` asks). Never flash the package's preloader. Respect
 `antirollback_version=1`: never flash older firmware.
+
+### Initramfs debug shell on a GKI 6.6 device
+
+- **No RNDIS.** android15-6.6 GKI has `CONFIG_USB_CONFIGFS_RNDIS` unset.
+  Motorola's `mtk_usb_f_rndis.ko` registers `mtk_rndis` and sits in
+  vendor_dlkm. With init.sh's default `USB_FUNCTIONS="rndis"`, no function is
+  created and nothing enumerates. The lagos `machine.conf` sets
+  `USB_FUNCTIONS="ecm acm"`: ECM gives telnet on 192.168.2.15 from Linux/macOS,
+  and ACM gives a getty on ttyGS0, which Windows reaches through its inbox
+  serial driver. NETCONSOLE is off in GKI too, so the UDP 6666 stream is
+  absent.
+- **adbd is gone from debug initramfs images tree-wide.** Since
+  meta-webos-ports 24b1aadcb (android-tools 35.0.2, 31 Oct 2026), adbd is
+  split into `android-tools-adbd`, and `initramfs-android-image.bb` still
+  installs only `android-tools`. adbd 35 also requires key approval from
+  LuneOS's devmode service, which the initramfs lacks. Not fixed tree-wide;
+  lagos drops `android-tools` from the initramfs instead.
+- **Size.** With `INITRAMFS_DEBUG_SHELL=1` and android-tools, init_boot is
+  10,350,592 B against an 8 MiB partition. Without android-tools it is
+  4,722,688 B.
+- **Build.** The kit's init_boot is built with `INITRAMFS_DEBUG_SHELL = "1"`.
+  The commit is meta-smartphone `herrie/lagos` 1204816d.
 
 ## Open issues
 
 - Read on the device: `uname -r` under Android (should be the stock string above),
   whether `fastboot boot` works, the unlock flow.
-- Whether lk drops the first 20 cmdline characters (expdb shows what arrived).
+- Whether lk drops the first 20 cmdline characters (`oem dump_pstore_log` shows
+  the "Kernel command line" that arrived).
 - No recipe ships our `bluetooth.ko` / `hci_vhci.ko`; stock has bluetooth only in
   `system_dlkm`, which nothing on Halium loads. bluebinder also needs AIDL
   `IBluetoothHci` (as on bluejay).
