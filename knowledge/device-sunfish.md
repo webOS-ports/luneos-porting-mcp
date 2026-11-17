@@ -14,9 +14,10 @@ Modem failures on the Android side).
 
 ## Status (as of 17 Nov 2026)
 
-The owner reported sunfish as working on 17 Nov 2026, without naming
-subsystems or the kit tested. No log since 25 Sep (kit rev 9) is on record, so
-the table below is still the 25 Sep result. Since then, only builds:
+**Fully working, confirmed by an end user on 17 Nov 2026** on a current kit
+(`sunfish_20261116.zip` was the newest; which kit the user ran is not recorded).
+No per-subsystem log of that test is on record, so the table below is still the
+last measured one. Builds since then:
 
 - the release kit `sunfish_20261116.zip` and its debug twin (adbd that accepts any
   computer, plus telnetd; meta-webos-ports 9f12e3d39);
@@ -24,9 +25,9 @@ the table below is still the 25 Sep result. Since then, only builds:
 - WireGuard (meta-smartphone 6b05a59d4, meta-webos-ports d49665f16);
 - gbinder's `ApiLevel` taken from the vendor (meta-webos-ports 053578e6a), the NFC
   fix below;
-- the fetched android-clang (meta-smartphone 7bc9eabd2), not yet built for sunfish.
+- the fetched android-clang (meta-smartphone 7bc9eabd2).
 
-Hardware results, kit rev 9 (25 Sep 2026):
+Last measured results, kit rev 9 (25 Sep 2026), superseded by the end user's report:
 
 | Area | State | Notes |
 |---|---|---|

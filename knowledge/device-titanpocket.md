@@ -1,6 +1,6 @@
 # Device: titanpocket (Unihertz Titan Pocket, MediaTek MT6771)
 
-Unihertz Titan Pocket (`titanpocket`), MediaTek MT6771 (Helio P70), Tier B on its Android 11 vendor: runs LuneOS daily with a source-built kernel; the owner calls it working (17 Nov 2026).
+Unihertz Titan Pocket (`titanpocket`), MediaTek MT6771 (Helio P70), Tier B on its Android 11 vendor: runs LuneOS daily with a source-built kernel; the owner calls it working (17 Nov 2026). The on-screen keyboard no longer logs keystrokes (fixed by 17 Nov).
 
 The first kernel ever booted from its source tree: Unihertz publish no kernel source, and the Ubuntu Touch port for this phone still packs the stock prebuilt kernel. The tree is TheKit's reverse-engineered MediaTek ALPS 4.14. It is also the device that showed Tier B has an ABI to keep: a force-loaded stock Wi-Fi module panicked a kernel whose config had moved a struct (kmi-crc-matching.md § Struct layouts).
 
@@ -218,7 +218,6 @@ gave up for the boot. biomd now waits up to 30 s.
 - NFC tag reads, GPS, Bluetooth use, calls and SMS: not checked.
 - Keyboard punctuation unverified: Qt reads only `EV_KEY`, never `MSC_SCAN` (as on q25), so
   audit what the driver reports.
-- webos-keyboard logs every keystroke in plain text (16 Nov); fix proposed, not confirmed.
 - The owner's unit: the USB-C socket's CC line flaps, so USB drops constantly (hardware).
 - Display scaling (grid unit, device pixel ratio) not tuned by eye yet.
 

@@ -16,7 +16,7 @@ tree, the board dtb, the vendor or most peripherals, so the two cannot share a b
 |---|---|---|
 | Kernel, boot, container | works (owner, 12 Nov) | black screen until libladder.so's `FormatFrame` import was made weak (meta-webos-ports c7bf2311a) |
 | Display / UI | works (owner) | the compositor drives 1440×1440; `titan.conf` says 1430x1440 and is marked VERIFY |
-| Screenshot (Volume Down + Power) | **hard crash in the shipped kernel** | fixed by kernel b80752be04ca ("mali: don't cache-sync imported memory the kernel does not map"), tested by hand; only on the local branch `herrie/titan-mali-fb-sync`, not in the recipe's SRCREV |
+| Screenshot (Volume Down + Power) | works (tested on the Titan, 13 Nov) | panicked in `__dma_inv_area` until kernel 83ba1d4c031c ("mali: don't cache-sync imported memory the kernel does not map"), in the recipe since meta-smartphone 89167ec85 |
 | Backlight, LEDs, keyboard backlight | work (owner, 12 Nov) | the charge light is kept after a notification (f84fcb310) |
 | Keyboard | works (owner) | double letters fixed (9df317694, ae0a6877f); counts as a hardware keyboard |
 | Keyboard scroll (kbdscroll) | works (owner, 12 Nov) | |
@@ -52,7 +52,7 @@ disabled (314ff9b0a).
 ## Kernel
 
 `linux-unihertz-titan_git.bb`, 4.14.141, from `shr-distribution/linux` branch
-`unihertz-titan/4.14/halium-10.0` at SRCREV d6ea207b70a7: UBports' halium-10.0
+`unihertz-titan/4.14/halium-10.0` at SRCREV 83ba1d4c031c: UBports' halium-10.0
 (fc94895e6dcc) plus our GCC 15 warning fixes and device fixes. The Pocket uses a
 different tree (4.14.186, halium-11.0).
 
@@ -84,8 +84,6 @@ because fastboot was out of reach then.
 
 ## Open issues
 
-- Screenshot crash: move kernel b80752be04ca into the recipe's branch and SRCREV;
-  a rebuilt image brings the crash back until then.
 - `titan.conf`: the panel size (1430x1440 vs the 1440×1440 the compositor drives);
   the FM comment "not yet tried" and the layer README's "Nothing has run on
   hardware" are out of date.

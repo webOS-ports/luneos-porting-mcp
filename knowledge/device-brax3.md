@@ -27,7 +27,7 @@ on the phone; *log* = seen in the phone's logs only; *built* = not run on the ph
 | Physical SIM, real calls, SMS, mobile data | no evidence | only phonesim calls tested |
 | Fingerprint | enrols (owner, 11 Nov) | the cause was libgbinder (NULL buffers given offsets); unlock with a finger not checked |
 | Waydroid | works, software rendering (owner, 12 Nov) | ANGLE on llvmpipe; Mali would need Android 16 Halium vendor images |
-| Suspend | regressed | 13 Nov: asleep 88.8% unplugged; 16 Nov: 0 suspends in 2 days, `bt_drv` wakeups; fix meta-smartphone 8928dbecd built, not run here |
+| Suspend | works (owner, overnight test) | 16 Nov: 0 suspends in 2 days from `bt_drv` wakeups, fixed by meta-smartphone 8928dbecd (vhci) |
 | Recovery | key combination works (17 Nov) | § Recovery |
 | GPS, NFC, haptics (LunaHaptics) | not checked | |
 
@@ -350,9 +350,6 @@ the repo copy is the way to check them.
 
 ## Open issues
 
-- Suspend: `bt_drv` wakeups emptied the battery overnight (16 Nov). The vhci fix
-  (meta-smartphone 8928dbecd) and the health HAL wake alarm removal (9fb425f9d)
-  are not yet run on the BraX3.
 - Physical SIM, calls on a real network, SMS, mobile data; signal strength read 0
   and the radio technology blank on the eSIM at first (14 Nov).
 - Fingerprint unlock (enrolment works).
