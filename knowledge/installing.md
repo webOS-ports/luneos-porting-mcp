@@ -120,6 +120,45 @@ lk2nd sits in the first 512 KiB of `boot`; never dd a boot image over it. Rules 
 
 A recovery zip like hammerhead's and tenderloin's, `adb sideload`ed from the LineageOS recovery or TWRP onto a formatted `/data` (goyavewifi, vince). Its updater script checks neither the mount nor the copy: after a failed unpack it still flashes `boot` and reports success (found on vince; device-vince.md). Verify the rootfs on `/data` before rebooting.
 
+### Signed recovery package (`luneos-dev-recovery-package`)
+
+For a device that keeps a stock LineageOS-based **user-build** recovery with A/B slots
+and an encrypted f2fs `/data` (BraX3 on iodéOS: device-brax3.md § Recovery). The
+`luneos-dev-package` zip cannot work there: a 32-bit edify updater, `/sbin/mount`, a
+tarball unpacked into `/data`, one fixed boot partition. This package holds the fastboot
+kit's images and a shell `update-binary` that writes them to the active slot.
+
+```sh
+fastboot flashing unlock                      # once; wipes the device
+fastboot flash init_boot_<slot> init_boot.img # first install only, see below
+# Volume Up + Power, Apply update, Apply from ADB
+adb sideload luneos-dev-recovery-package-<machine>-*.zip
+```
+
+What it took, each learned on the phone or from the LineageOS 23.2 source:
+
+- **A user-build recovery has no "Install anyway?".** `ask_to_continue_unverified` returns
+  false when `ro.build.type` is `user`, although the string is in the binary. An unsigned
+  zip stops at `footer is wrong` / `error: 21`.
+- **The trust list lives in the vendor ramdisk, and our ramdisk is unpacked after it.**
+  The machine's `initramfs-scripts-halium` ships `system/etc/security/otacerts.zip` with
+  the vendor's certificates plus `luneos-recovery.x509.pem`. That is why a first install
+  flashes `init_boot` from fastboot before sideloading. Whether the stock kernel boots
+  recovery with our `init_boot` when `boot` is still stock is **untested**: the BraX3 had
+  LuneOS's `boot` already.
+- **The signature** is `signapk -w`'s whole-file format; `sign-recovery-zip.py` makes it with
+  openssl. The key is `RECOVERY_PACKAGE_SIGNING_KEY` (luneos-secrets, RSA-4096).
+- **Non-A/B zips are allowed on A/B devices** by LineageOS (`ab_device_supports_nonab = true`).
+- **`ziptool`'s `unzip -p` unpacks an entry into memory before writing any of it.** A 4.9 GB
+  entry failed; userdata is stored in 256 MiB pieces.
+- **Recovery's `sh` is mksh**, whose integers can be 32-bit: compare partition sizes with
+  `sort -n`, not `[ -le ]`.
+- The installer reads back every partition against `SHA256SUMS`, and writes the boot
+  images last.
+
+In recovery the BraX3 has a different adb serial than under LuneOS. If `adb devices` shows
+nothing, another adb server on the host may own it (`adb -P <port> devices`).
+
 ### Samsung Download mode (Odin, TWRP)
 
 Samsung's lk speaks Odin only. What worked (found on SM-T220; see device-sm-t220.md):

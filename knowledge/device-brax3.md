@@ -167,6 +167,10 @@ The BraX3 specifics:
 - **How lk signals the boot:** a normal boot has `androidboot.force_normal_boot =
   "1"` in `/proc/bootconfig`, among 11 `androidboot.*` values. The cmdline carries
   none.
+- **Installing from it (18 Nov 2026):** `luneos-dev-recovery-package`, signed, by `adb
+  sideload` (installing.md § Signed recovery package). Measured on this phone: signature
+  accepted, about 3 minutes to write and check, `boot_a`, `init_boot_a` and `vbmeta_a`
+  match the package, LuneOS boots, `userdata` grows to 218.6 GB.
 - **Entering recovery:** hold **Volume Up** and press **Power** at power-on. lk logs
   `kpd_hw_recovery_key = 17`, the same hardware key as `kpd_hw_rstkey`, whose
   software code is 115 (`KEY_VOLUMEUP`).
