@@ -358,6 +358,27 @@ works under `fastboot boot` on Tensor is not recorded. On Pixels,
 `fastboot boot boot-<dev>-luneos-debug.img` runs it without flashing — that is
 the push/rescue channel. Using the shell it drops into: debugging.md § The debug boot image.
 
+**The shell has to be built in.** Since meta-smartphone 20c6d7f07 (12 Nov 2026) the
+root shells (telnetd, the ACM getty, adbd, `/bin/sh` on a failed boot) exist only in an
+initramfs built with `INITRAMFS_DEBUG_SHELL = "1"` (weak default `"0"` in meta-android's
+`layer.conf`; a `LUNEOS_ENABLE_ADB = "1"` kernel turns it on). In a release build
+`enable_adb` only logs `initrd: enable_adb ignored, no debug shell in this build
+(INITRAMFS_DEBUG_SHELL)` and the boot continues, so a kit's `-debug` image cut from a
+release build boots exactly like the release image. Check `initramfs_debug_shell` in the
+ramdisk's `/distro.conf` before shipping one.
+
+**adbd in the initramfs.** android-tools 35.0.2 has no adbd in its main package (it is in
+`android-tools-adbd`), and the rootfs adbd asks org.webosports.service.devmode about
+every host, which the initramfs does not run: until 16 Nov 2026 the debug shell started
+an adbd that was not there, and only telnet worked. Now a debug-shell build installs
+`android-tools-adbd-initramfs` (meta-webos-ports 9f12e3d39): a second adbd built with
+`LUNEOS_ADBD_ANY_KEY`, so any host gets in, installed as `/usr/bin/adbd-initramfs` and
+never in a release feed; `panic()` starts it if present (meta-smartphone 8771b3ac6). It
+adds 5.2 MB to the compressed ramdisk on aarch64 and 4.5 MB on armv7, so
+`ANDROID_INITRAMFS_DEBUG_ADBD` turns it off where it does not fit: by default on every
+`init_boot` machine (8 MiB; class 3), and in the a3-2015, a3-2015-halium and sm-t520
+machine files. Those keep telnet on 192.168.2.15.
+
 - MediaTek lk often does not implement `fastboot boot`; there the debug image has to be
   flashed (mp01), and devices with no fastboot at all take it through their flash tool.
 - **`fastboot boot` is not the same test as `fastboot flash boot`:** RAM-booting uses

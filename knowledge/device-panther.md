@@ -1,16 +1,23 @@
 # Device: panther (Google Pixel 7, Google Tensor G2 gs201)
 
-Google Pixel 7 (`panther`), Tensor G2 gs201, GKI Tier A on bluejay's kernel binary; images built and KMI-verified host-side, never flashed.
+Google Pixel 7 (`panther`), Tensor G2 gs201, GKI Tier A on bluejay's kernel binary; images built and KMI-verified host-side, never flashed; the bitbake fastboot package is set up but not yet built.
 
 The sibling of the bluejay port (device-bluejay.md): same KMI, literally the same kernel, but an A13-launch device, so it exercises the `init_boot` split that bluejay cannot. It is also the device with the one real HAL regression against bluejay: the composer is AIDL only.
 
-## Status (as of 30 Sep 2026)
+## Status (as of 1 Dec 2026)
 
 | Area | State | Notes |
 |---|---|---|
-| Boot images | built, header-verified (host-side) | no panther hardware has run them |
+| Boot images | built, header-verified (host-side, 30 Sep) | no panther hardware has run them |
 | Vendor modules | 204/204 load-compatible (host-side) | `kmi-crc-check.py` against `vendor_kernel_boot` |
+| Fastboot package | configured (meta-smartphone de560e707, 1 Dec), not yet built | § Install |
+| Initramfs debug shell | telnet only, no adbd | init_boot has no room for adbd (§ Boot image) |
 | Everything else | untested | |
+
+What bluejay's bring-up fixed reaches panther through the shared kernel and initramfs,
+with nothing panther-specific to carry: `MODULE_SIG_PROTECT` off and the poison list in
+linux-halium-gki 6.1's `luneos_defconfig`, the userdata-resize fix, and the recovery
+decision (boot-images.md § Recovery on a GKI device; panther is class 3).
 
 ## Platform facts
 
@@ -72,7 +79,11 @@ Built images:
 | `init_boot-panther-luneos.img` | 6,639,616–6,647,808 | `init_boot` (8 MB) | ~1.66 MB |
 | `boot-panther-luneos-debug.img` | 23,547,904 | `fastboot boot` only | — |
 
-The two-image layout, the 8 MB init_boot budget and the self-contained debug image:
+Those sizes are the 30 Sep hand build. On 16 Nov the release initramfs measured
+4,115,806 B compressed; a debug-shell build with adbd would be 9,344,775 B on aarch64 (as
+measured on brax3), over the 8 MiB init_boot, so `ANDROID_INITRAMFS_DEBUG_ADBD` defaults to
+`"0"` here and the debug-shell initramfs measured 4,118,775 B (boot-images.md § Debug
+images). The two-image layout, the 8 MB init_boot budget and the self-contained debug image:
 boot-images.md § Class 3 (panther is its example). The initramfs is device-agnostic (bluejay's) and
 carries the userdata-resize fix, whose bug was found on panther's kit (boot-images.md § The
 userdata-resize-on-UFS bug).
@@ -91,23 +102,36 @@ No VNDK → Halium 16 GSI (`halium_arm64`); gbinder ApiLevel from the vendor at 
 Layer `meta-google`, `MACHINE=panther` (yocto.md § GKI device machines):
 
 ```
-MACHINE=panther bitbake luneos-bootimg-gki     # boot, init_boot, debug image
+MACHINE=panther bitbake luneos-bootimg-gki            # boot, init_boot, debug image
+MACHINE=panther bitbake luneos-dev-fastboot-package   # the flashable zip
 ```
 
 `ANDROID_BOOTIMG_INIT_BOOT = "1"` in `panther.conf` is what splits kernel and ramdisk.
 
 ## Install
 
-Pure fastboot (installing.md § Flash steps per layout class): `install.sh` flashes vbmeta
-(verity/verification off) → `boot` → `init_boot` → `userdata-luneos.img` (3,774,873,600 B
-ext4 with `rootfs.img` + `android-rootfs.img`) → reboot; `make-userdata.sh` rebuilds the
-userdata image. rootfs and GSI are the same files as in the bluejay kit.
+Pure fastboot (installing.md § Flash steps per layout class). Since 1 Dec 2026
+(meta-smartphone de560e707) panther builds `luneos-dev-fastboot-package` like bluejay,
+sargo and tangorpro (installing.md § Flash kits, "The bitbake-built kit"). Its
+`flash.sh` flashes the generated flags-3 `vbmeta-disabled.img` (verity/verification
+off) → `boot` → `init_boot`, both on the current slot only (`FASTBOOT_BOOT_PARTITIONS =
+"boot"`, as on bluejay, so the other slot stays consistent for anti-rollback) →
+`userdata.img` (a `luneos-dev-image` built for `MACHINE=panther` plus the pinned GSI as
+`android-rootfs.img`) → reboot. `init_boot` comes in through `FASTBOOT_INIT_BOOT_IMAGE`,
+which `meta-android-halium.inc` sets for `ANDROID_BOOTIMG_INIT_BOOT = "1"`. As on bluejay,
+the Pixel bootloader has not been tried with the generated vbmeta header rather than the
+stock bp4a vbmeta flashed with `--disable-verity --disable-verification`.
+
+The earlier hand-made kit (30 Sep) did the same in `install.sh`, with a 3,774,873,600 B
+`userdata-luneos.img` holding bluejay's rootfs and GSI files; `make-userdata.sh` rebuilt it.
 
 **Anti-rollback:** the device must be on `bp4a` or downgradable to it; one on cp1a/cp2a
 (Android 17) needs the factory-image analysis redone (installing.md § Anti-rollback).
 
 ## Open issues
 
+- `luneos-dev-fastboot-package` not built yet for panther (needs a `MACHINE=panther`
+  `luneos-dev-image` rootfs); its contents are checked only through `bitbake -e`.
 - Nothing flashed or booted yet. First checks on a boot: `journalctl -b | grep -i "gbinder
   ApiLevel"`, `dmesg | grep -iE "disagrees about version|Unknown symbol"` (expect nothing),
   `lsmod | wc -l` (expect ~204).
