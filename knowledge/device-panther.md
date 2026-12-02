@@ -125,8 +125,17 @@ stock bp4a vbmeta flashed with `--disable-verity --disable-verification`.
 The earlier hand-made kit (30 Sep) did the same in `install.sh`, with a 3,774,873,600 B
 `userdata-luneos.img` holding bluejay's rootfs and GSI files; `make-userdata.sh` rebuilt it.
 
-**Anti-rollback:** the device must be on `bp4a` or downgradable to it; one on cp1a/cp2a
-(Android 17) needs the factory-image analysis redone (installing.md § Anti-rollback).
+**Android 17 (cp2a):** redone on 2 Dec 2026 against factory image
+`panther-cp2a.260705.006` (zip sha256 `ed94a24e…72b0b`). Stock kernel
+`6.1.157-android14-11-gbd23337e42e7-ab14791245`: same android14-6.1 KMI, and the LuneOS
+kernel's `Module.symvers` loads every stock module: `vendor_kernel_boot` 204/204,
+`vendor_dlkm` 328/328, `system_dlkm` 59/59, no FAIL (`kmi-crc-check.py`). So the same
+LuneOS boot images serve bp4a and cp2a. What differs is `vbmeta`: cp2a's rollback index
+is 1783209600 (2026-07-05) against the kit's bp4a vbmeta at 1764892800 (2025-12-05).
+On a cp2a phone flash cp2a's own `vbmeta.img` with `--disable-verity
+--disable-verification`, never bp4a's, and never any other bp4a partition
+(installing.md § Anti-rollback). Google's May 2025/May 2026 bootloader ARB bumps list
+Pixel 6/8 and Pixel 10, not Pixel 7.
 
 ## Open issues
 
