@@ -412,7 +412,8 @@ Tier A kernel; the rest are behavioral.
   CONFIG_USB_CONFIGFS_RNDIS" (Droidian docs). Measured device split: stock GKI
   6.1 (bluejay/panther) has RNDIS **off** but `CONFIG_USB_CONFIGFS_ECM=y`;
   mindphone's 4.14 has RNDIS **on** and ECM off; athena's 4.19 defconfig has
-  RNDIS on. The LuneOS initramfs debug network tries both gadget functions, so
+  RNDIS on. The LuneOS initramfs debug network falls back from RNDIS to ECM (since
+  meta-smartphone cbdf76724; before it, it did not, whatever this said), so
   neither needs adding to a fragment just for telnet — but a host talking to
   an ECM gadget must be Linux/macOS (no native Windows driver).
 - **Binder device models differ**: Droidian's baseline wants
