@@ -77,12 +77,18 @@ keeps the stock interface, so check its imported and exported CRCs, vermagic and
 | Device | Driver | Source | Status |
 |---|---|---|---|
 | q25 (MT6789) | r32p1 `mali_kbase_mt6789.ko` | kernel tree, `drivers/gpu/mediatek/gpu_mali` | fixed (meta-zinwa `0004`); Waydroid reached `sys.boot_completed` |
+| bluejay (gs101), A16 bp4a and A12 SD2A | Google's `mali_kbase.ko`, **`gpu_dvfs_kctx_init()`** (Pixel DVFS code, not `kbase_context_common_init`) | vendor module, no source used | `find_get_pid(tgid)` + `get_pid_task()` with **no NULL check**: a kernel oops at `gpu_dvfs_kctx_init+0x48/0x50` on the first GPU client, a reset every ~32 s, rather than `-ESRCH`. Binary patch of one instruction, the tgid load becomes `mov w0, #1` (the container's init): bp4a file offset `0x9cae4` (`ldr w0,[x9]`), SD2A `0x61f10` (`ldr w0,[x8]`), applied only to the known sha256 (meta-smartphone ad7a20179 initramfs, 0d9d2fce8 `vendor_dlkm`); A12 fix confirmed on hardware (round 7 reached the UI) |
 | brax3 (MT6835) | r38p1 `mali_kbase_mt6835.ko` | **out of tree**: BaseOS `vendor/mediatek/kernel_modules` (`gpu/mt6835` → `gpu_mali/mali_valhall/mali-r38p1`) | same code, fixed (meta-brax `0001`); host-side only |
 
 Spot it without source: the stock `.ko` imports `find_get_pid` and `pid_task` and
 contains the string `Failed to get pid pointer`. A second `find_get_pid(kctx->pid)`
 in the OOM notifier only names the task in a log line (`[null task]` on a miss) and
-needs no fix. Droidian solves the same problem in its ACK kernel for the Q25 with a
+needs no fix. The vendor may add its own lookups on top (bluejay's DVFS code above), so
+patch where the oops points rather than only where the string is. Where the driver lives
+decides how the patch gets in: on Android 12 bluejay it is in `vendor_boot` and the
+initramfs loads it, so the initramfs patches it in `/lib/modules` first; on Android 16 it is
+in `vendor_dlkm`, so `mount-android.sh` bind-mounts a patched copy, and `lxc-config` must
+share `/vendor_dlkm` with `rbind`, or the container loads the stock file. Droidian solves the same problem in its ACK kernel for the Q25 with a
 gki_quirks `find_get_pid` hook instead (device-q25.md § Kernel).
 
 ## The display smoke-test ladder (SFOS HADK/hadk-hot)

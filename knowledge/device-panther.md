@@ -4,7 +4,7 @@ Google Pixel 7 (`panther`), Tensor G2 gs201, GKI Tier A on bluejay's kernel bina
 
 The sibling of the bluejay port (device-bluejay.md): same KMI, literally the same kernel, but an A13-launch device, so it exercises the `init_boot` split that bluejay cannot. It is also the device with the one real HAL regression against bluejay: the composer is AIDL only.
 
-## Status (as of 1 Dec 2026)
+## Status (as of 3 Dec 2026)
 
 | Area | State | Notes |
 |---|---|---|
@@ -12,6 +12,7 @@ The sibling of the bluejay port (device-bluejay.md): same KMI, literally the sam
 | Vendor modules | 204/204 load-compatible (host-side) | `kmi-crc-check.py` against `vendor_kernel_boot` |
 | Fastboot package | configured (meta-smartphone de560e707, 1 Dec), not yet built | § Install |
 | Initramfs debug shell | telnet only, no adbd | init_boot has no room for adbd (§ Boot image) |
+| Hardware | **a remote tester's Pixel 7 on Android 17 cp2a** | the `init_boot` of the 20261201 testing build boots (user's report, 3 Dec; how far is not recorded); the cp2a debug kit of 2 Dec looped (§ Debug kits on cp2a) |
 | Everything else | untested | |
 
 What bluejay's bring-up fixed reaches panther through the shared kernel and initramfs,
@@ -136,6 +137,29 @@ On a cp2a phone flash cp2a's own `vbmeta.img` with `--disable-verity
 --disable-verification`, never bp4a's, and never any other bp4a partition
 (installing.md § Anti-rollback). Google's May 2025/May 2026 bootloader ARB bumps list
 Pixel 6/8 and Pixel 10, not Pixel 7.
+
+## Debug kits on cp2a (Dec 2026)
+
+`panther_20261202_cp2a` (cp2a's own vbmeta, debug boot and init_boot images) looped, while
+the 20261201 testing-build `init_boot` booted on the same phone. Not compression: every
+panther image is one gzip stream and the kernel was the same build; the bluejay Android 12
+LZ4 problem (debugging.md § 1.10) does not reach panther's A13+ bootloader.
+
+The cause was the debug path itself. The debug `init_boot` has the debug shell built in and
+both boot images carry `enable_adb`, so init calls `panic "Initramfs Debug Mode"`, and
+`panic()` first walked `modules.load` raw: `ufs-pixel-fips140.ko` (line 98) loaded without
+its `fips_*_lba` options before `dwc3-exynos-usb.ko` (line 100), and the FMP self-test
+panicked. The release init_boot ignores `enable_adb`. Fixed in meta-smartphone 98361c76f
+and 186d38289 (boot-images.md § Init patch history); the round-2 kit is
+`panther_20261203_cp2a`, result not yet in.
+
+- **Never set `initrd_log_fail` on panther**: its failure dump targets `init_boot_a`, the live
+  init_boot partition.
+- What bluejay's A16 port fixed in shared code reaches panther too: pkvm-modprobe (b5e5524be)
+  and the host network namespace for `rild_exynos`/`cbd` (888fa02b4), if panther's vendor
+  has them (not checked). The bluejay `mali_kbase` patch is tied to bluejay's sha256s and does
+  not touch panther's Mali-G710 driver; whether that driver has the same container-PID bug
+  is not checked (graphics.md § Mali in a pid namespace).
 
 ## Open issues
 

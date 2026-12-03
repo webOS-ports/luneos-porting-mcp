@@ -78,7 +78,16 @@ missing (device-sunfish.md § Subsystem notes).
   Stop it from the vendor rc instead (found on goyavewifi; device-goyavewifi.md).
 - **The USB gadget HAL** finds no `/config/usb_gadget/g1`, because LuneOS owns the gadget
   host-side, and aborts in its constructor; stub it (found on sunfish, 124 SIGABRTs in ten
-  minutes; device-sunfish.md).
+  minutes; device-sunfish.md). The same abort on bluejay's Android 12 vendor
+  (`android.hardware.usb@1.3-service.gs101`, `UsbGadget::UsbGadget()+116`, "configfs setup
+  not done yet"): 37 aborts in 12 minutes, each also setting `sys.init.updatable_crashing`
+  and running `flags_health_check`. Search the vendor's `bin/hw` for that string to find the
+  binary on a new device.
+- **Before stubbing a crash-looping service, check `/data`.** On bluejay's round 7, EdgeTPU,
+  darwinn, gatekeeperd, installd, credstore, rild and the GPS daemons all crash-looped
+  because a corrupt userdata failed reads under `/data/vendor` and `/data/misc` (EBADMSG,
+  ENOTDIR in logcat); stubbing them would have hidden it, and the camera HAL needs EdgeTPU.
+  Grep dmesg for `EXT4-fs error` first (debugging.md § 1.12).
 
 ### udev rules from the container's own ueventd files — the next derivation to adopt
 

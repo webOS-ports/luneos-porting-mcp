@@ -109,6 +109,7 @@ Measured so far:
 | ACK `android14-6.1` (bluejay, panther) | `FANOTIFY`, `NET_L3_MASTER_DEV` | cumulative bisect: 3145 → 0 drift, 203/203 → 2/203 failing (the 2 were ACK-pin skew; kernel-build.md § Vendor-hook modules) |
 | sunfish 4.14 (LineageOS tree) | `FANOTIFY`, `CGROUP_DEVICE` | per-option measurement below |
 | MediaTek mgk `android12-5.10` (Q25) | `USER_NS` kept off (not measured on its own) | device-q25.md |
+| ACK `android12-5.10` (bluejay, Android 12 SD2A) | `NETFILTER_NETLINK_ACCT` (+ `NETFILTER_XT_MATCH_NFACCT`, which needs it) | the 6.1 fragment as-is: 2579 of 13994 exported CRCs drift; without the two, 0. On 5.10 the option adds `nfnl_acct_list` to `struct net`; 6.1 moved it to per-net storage. The 6.1 poisoners were not re-measured here (device-bluejay.md § Android 12 vendor) |
 | ACK `android15-6.6` (lagos) | none in bluejay's delta (`FANOTIFY`, `NET_L3_MASTER_DEV` not tried) | 0 exported CRCs differ from the stock-config build; device-lagos.md |
 
 Within a KMI it transfers: panther confirmed bluejay's fragment unchanged

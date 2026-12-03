@@ -191,6 +191,16 @@ match the factory image you analysed to what is on the device, and redo the anal
 device is on a newer build. Device specifics: device-bluejay.md § Install,
 device-panther.md § Install.
 
+### Old factory images
+
+Google drops older builds from its factory page and `dl.google.com` then answers 404, but the
+Wayback Machine archived many of the zips. Find them with the CDX API,
+`https://web.archive.org/cdx/search/cdx?url=dl.google.com/dl/android/aosp/<device>-<build>&matchType=prefix`,
+and fetch `https://web.archive.org/web/<timestamp>id_/<original url>`. Verify the download:
+the 8 hex characters in Google's file name are the start of the zip's SHA-256, and vbmeta's
+public key should match a factory image from Google directly. Used for bluejay SD2A (Dec 2026)
+when a tester could not leave Android 12.
+
 ## Installer design (luneos-installer)
 
 No installer exists; kits are flashed with their own `install.sh`. The intended

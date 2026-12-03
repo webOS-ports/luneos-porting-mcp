@@ -1,6 +1,6 @@
 # Device: bluejay (Google Pixel 6a, Google Tensor gs101)
 
-Google Pixel 6a (`bluejay`), Tensor gs101, GKI Tier A on an Android 16 vendor: our kernel and initramfs boot on hardware; UI on Mali-G78 is open.
+Google Pixel 6a (`bluejay`), Tensor gs101, GKI Tier A; on the Android 12 vendor a 5.10 kit reached the LuneOS UI (Dec 2026), on Android 16 the UI is open.
 
 The first Tensor port in the Halium family (no Halium, UT, Droidian or SFOS port of any Tensor device has shipped). Our own ACK-built kernel and the LuneOS initramfs go in `boot`; everything vendor-side stays stock. It is the working reference for one kernel per KMI: the same kernel binary serves panther (device-panther.md). Boot-image tooling and the original hand build: github.com/Herrie82/luneos-bootimg-bluejay.
 
@@ -156,8 +156,99 @@ Revert: stock `boot.img` and `vbmeta.img` (no flags) from the bp4a factory zip, 
 - Plan B for graphics: postmarketOS boots bluejay with panel and touch on a near-mainline
   6.18 kernel via simpledrm (gs101-mainline); Mesa panfrost has no G78 model entry yet.
 
+## Android 12 vendor (SD2A), Dec 2026
+
+A remote tester's phone runs stock Android 12 **SD2A.220601.002.B1** (bootloader
+`bluejay-1.1-8419703`, kernel `5.10.66-android12-9-00007-g66c74c58ab38-ab8262750`) and stays
+there: every build from Android 13 on bumps anti-rollback (installing.md § Anti-rollback). The
+6.1/bp4a kit cannot boot it, so it got its own kit, built and debugged over eight rounds
+(2-3 Dec 2026). The SD2A factory zip was no longer on Google's page; the Wayback Machine had it
+(installing.md § Old factory images).
+
+**Status after round 7 (3 Dec):** LuneOS UI (First Use) up, 208/208 `vendor_boot` modules
+loaded; sluggish, camera, sensors and BT not working. Round 8 (fresh userdata with a journal,
+`/dev/vhci`, the fixes below) is with the tester.
+
+### Kernel
+
+- ACK `kernel/common` at **`66c74c58ab38`**, the stock commit, + `gki_defconfig` + the 6.1
+  LuneOS fragment ported to 5.10; `LOCALVERSION` reproduces the stock release string; clang
+  r416183b. **0 of 436 stock modules fail** (`vendor_boot` DLKM 208 + `vendor_dlkm` 228).
+- **5.10 poison: `NETFILTER_NETLINK_ACCT`** (and `NETFILTER_XT_MATCH_NFACCT`, which needs it).
+  The fragment as-is drifted 2579 of 13994 exported CRCs: on 5.10 the option adds
+  `nfnl_acct_list` to `struct net`; 6.1 moved it to per-net storage, so it is clean there.
+  Without the two, 0 drift. `CHECKPOINT_RESTORE` is clean on 5.10 (kernel-config.md § Poison
+  options).
+- 5.10 has no `MODULE_SIG`/`MODULE_SIG_PROTECT`, so the 6.1 Wi-Fi/BT signing trap does not
+  apply, and no `CONFIG_MODPROBE_PATH`, so neither does the pkvm-modprobe fork storm
+  (boot-images.md § Init patch history).
+- 5.10 GKI has `CONFIG_USB_CONFIGFS_RNDIS=y`: the debug gadget came up RNDIS-only, which macOS
+  does not drive. `USB_FUNCTIONS=ecm` in `CONFIG_CMDLINE` fixes it.
+- `CONFIG_BT_HCIVHCI=y` for bluebinder's `/dev/vhci` (`BT=y`, no dependencies); verified to
+  leave `Module.symvers` byte-identical.
+- Google's SD2A kernel has `CONFIG_DEVTMPFS` off.
+- Boot images from `luneos-bootimg-gki` with `GKI_KERNEL_IMAGE` pointing at the prebuilt 5.10
+  `Image`; no recipe change. Header `os_version` 12.0.0 / 2022-03.
+
+### What each round found
+
+| Round | Symptom | Cause | Fix |
+|---|---|---|---|
+| 1-4 | stock recovery (`--prompt_and_wipe_data`), no USB | **our `/init` never ran**: the A12 bootloader puts the boot ramdisk right behind the legacy-LZ4 `vendor_boot` ramdisks, and `unlz4` read our gzip header as a block length ("Decoding failed"); the vendor's `/init` ran instead, failed on the LuneOS userdata and asked for recovery | boot ramdisk as **LZ4 legacy** (meta-smartphone 152305d35; debugging.md § 1.10) |
+| 1 | "initrd-shell" image did not hold | no console: the debug shell read EOF and init carried on | hold unconditionally in debug builds (186d38289) |
+| 2 | reset ~8 s into the debug shell | `panic()` walked `modules.load` raw and loaded `ufs-pixel-fips140` without its `fips_*_lba` options: FMP self-test panic | use `load_kernel_modules()` when there is a `modules.dep` (98361c76f) |
+| 5 | **works**: our `/init`, 208/208 modules, userdata found | | |
+| 6 | NULL deref in `gpu_dvfs_kctx_init` at 31 s, first GPU client | Mali container-PID lookup (graphics.md § Mali in a pid namespace) | 4-byte patch of `mali_kbase.ko` (ad7a20179) |
+| 7 | UI up, sluggish; camera, sensors, BT dead | corrupt journal-less userdata never fsck'd (below); palm-policy spin; BT service name | below |
+
+Rounds 1-4 were spent on wrong theories (recovery handover, watchdog) because nothing proved
+whether our `/init` ran. A test `/init` whose first line is a sysrq reboot settled it in one
+round: the phone did not reboot. Since then every kit's ramdisk chain is checked on the host
+first, with a small harness that runs `lib/decompress_unlz4.c`'s loop over liblz4 on the real
+`vendor_ramdisk00/01` followed by our ramdisk.
+
+### Round 7 in detail
+
+- **Userdata.** The round-1 `userdata-luneos.img` was made with `-O ^has_journal`. Round 6's
+  panic hit while the container created `/data` for the first time; 716 ext4 checksum errors
+  under `/data/misc` and `/data/vendor` (EBADMSG, ENOTDIR). gatekeeperd, installd, credstore,
+  rild, the GPS daemons and the EdgeTPU service crash-looped; the camera HAL aborts in
+  `CatNodeWrapper::InitStatic` without EdgeTPU (`/data/vendor/edgetpu/cache`). The boot-time
+  check had never run: the kit's ramdisk repack tool had turned `e2fsck` into a 0-byte file
+  (debugging.md § Remote bring-up through a tester). Fixes: userdata images keep the journal
+  (meta-smartphone 1c428c954; `orphan_file` left off, as before, 883a030b6); the initramfs runs `e2fsck -f` on a journal-less userdata, adds a journal, and logs
+  e2fsck's exit code (433d3bede).
+- **pulseaudio busy-loop** after the AoC DSP watchdog crash: debugging.md § Stage 5, pattern 6.
+- **USB HAL** `android.hardware.usb@1.3-service.gs101` aborts in `UsbGadget::UsbGadget()+116`,
+  37 times in 12 minutes, each also running `flags_health_check`; stubbed in
+  `stubbed-services.d/bluejay` (fea163cc0; hal-userspace.md § Stubbing). EdgeTPU and darwinn
+  are deliberately not stubbed: the camera needs EdgeTPU.
+- **Bluetooth:** the A12 BT HAL service is `init.svc.bcmbtlinux-1.1`, which
+  `bluebinder_wait.sh`'s `init.svc.*bluetooth` grep never matched, and there is no bdaddr
+  property for `bluebinder_post.sh`; both scripts edited in `bluebinder.bb` (meta-webos-ports
+  f2aa242b9), from the A16 port's fix 04. This vendor's BT HAL is HIDL, unlike bp4a's.
+- **Sensors:** sensorfwd gets -38 from HIDL `sensors@2.1`, whose process logs nothing, and
+  leaks an fd per retry until "Too many open files". Open.
+- Also open: the AoC DSP watchdog crash; the screen not waking after blanking.
+
+### Fixes that apply to both vendors
+
+- **Mali container-PID fix.** In the initramfs for SD2A, where the driver is in `vendor_boot`
+  (ad7a20179), and as a bind mount over `vendor_dlkm` before the container starts for bp4a
+  (0d9d2fce8); both only for the known sha256. Details: graphics.md § Mali in a pid namespace.
+- **Modem: keep the host network namespace.** Tensor vendors ship `rild_exynos` and `cbd`, not
+  `libsec-ril.so`; `rild_exynos` looks up `rmnet0` and logs "RIL RESET by RilApplication Init
+  Fail" every 2 s in the container's own namespace, and the Goodix fingerprint HAL fails on its
+  netlink socket the same way. `mount-android.sh` keeps `net` when the vendor has
+  `bin/hw/rild_exynos` or `bin/cbd` (888fa02b4). Both vendors have both binaries.
+- **pkvm-modprobe** exits early for non-modules (b5e5524be): 6.1 only.
+
+The A16 bluejay port (github.com/achunt2143/lunejay, `docs/BOOT-FIXES.md`) found the Mali,
+modem, pkvm-modprobe and Bluetooth fixes first; read its list before debugging a Tensor boot.
+
 ## Sources
 
 - https://android.googlesource.com/kernel/manifest (branch `android-gs-bluejay-6.1-android16`)
 - https://developers.google.com/android/images (factory image `bluejay-bp4a.251205.006`)
 - https://github.com/Herrie82/luneos-bootimg-bluejay
+- https://github.com/achunt2143/lunejay (the A16 port's boot and hardware fixes)

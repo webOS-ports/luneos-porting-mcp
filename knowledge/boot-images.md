@@ -333,6 +333,28 @@ it under busybox awk against both devices' real
 modules.dep/modules.load/modules.softdep — identical to the independent Python
 resolver, 203/204 modules, 0 violations.
 
+**Dec 2026 — four more, from the panther and bluejay A12 kits** (all in
+`initramfs-scripts-halium`, meta-smartphone):
+
+- **`panic()` loaded modules raw.** `panic()` first calls `load_usb_prereq_modules()`, which
+  walked `modules.load` in file order with no options until a UDC appeared. On panther
+  `ufs-pixel-fips140.ko` (line 98) precedes `dwc3-exynos-usb.ko` (line 100), so every debug
+  boot hit the v3 FMP panic again; a debug init_boot looped while the release one booted.
+  Now `load_kernel_modules()` is used whenever there is a `modules.dep` (98361c76f).
+- **The debug shell did not hold.** With no console, `/bin/sh` reads EOF and returns, and
+  the boot went on. Debug-shell builds now hold unconditionally (186d38289). Do not reach
+  for `initrd_log_fail` on an init_boot device: its failure dump goes to `init_boot_a`,
+  which on panther is the live init_boot.
+- **pkvm-modprobe fork storm.** 6.1 GKI sets `CONFIG_MODPROBE_PATH="/system/bin/modprobe"`,
+  so the kernel runs our shim for every `request_module()`, mostly aliases (`fs-ext4`,
+  `net-pf-10`, `crypto-*`). The shim walked all of `modules.dep` for each, ~600 forks a
+  call; probes outlasted the deferred-probe timeout and `exynos_mct` panicked without its
+  tick clock. It now exits unless the name, `-`/`_`-normalised, appears in `modules.dep`
+  (b5e5524be; found by the bluejay A16 port). 5.10 has no `MODPROBE_PATH`.
+- **The resize check ran every boot** because `dumpe2fs` was missing from the ramdisk;
+  `e2fsprogs-dumpe2fs` and `-tune2fs` are now in its RDEPENDS (433d3bede, with the
+  journal-less fsck: debugging.md § 1.12).
+
 ### The userdata-resize-on-UFS bug
 
 `resize_userdata_if_needed()` in `halium-boot.sh` computed the partition size

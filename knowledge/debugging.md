@@ -192,6 +192,9 @@ to the tooling costs as much as one lost to the port (found on goyavewifi; see d
 - **Debug patches go in the kernel recipe, not on the branch,** marked remove-me, with the kernel
   otherwise unchanged so the next round compares. A debug patch that prints nothing is an answer too.
 - **Collect the container's logcat from the first round** (§ 2.4 Read the container's logcat).
+- **Repacking a ramdisk by hand must keep inode numbers.** In a newc cpio only the *last* member of a hard-link group carries the data. A repack script that renumbered inodes turned `e2fsck`, `fsck.ext2` and `fsck.ext3` into 0-byte files in three bluejay rounds; an empty executable exits 0, so the log said "e2fsck took 0 seconds" and a corrupt userdata was never repaired (device-bluejay.md). After every repack, extract old and new, `diff -rq --no-dereference` them, and compare `find -type f -size 0`.
+- **Prove the first step before theorising about the next.** If nothing shows that your code ran, make the next kit prove it (a sysrq reboot as `/init`'s first line costs one round and settles it; § 1.10).
+- **Say what a round erases.** A kit that also flashes userdata erases the tester's adb key and any state from earlier rounds; say so in the README, and keep a boot-only image for the next round.
 
 ## Stage 1 — Initramfs failures
 
@@ -286,6 +289,15 @@ xxd -l 4 ramdisk     # 02 21 4c 18 = LZ4 *legacy*, 1f 8b = gzip
 ```
 
 `GKI_RAMDISK_COMPRESSION = "lz4-legacy"` in the machine conf repacks it. It must be **legacy** lz4 (`lz4 -l`), not the frame format (`04 22 4d 18`) — `lib/decompress_unlz4.c` only knows the legacy magic.
+
+**The bootloader decides whether a mismatch shows.** On bluejay the gzip ramdisk booted with the Android 16 bootloader but not with Android 12's (`bluejay-1.1-8419703`), which puts it directly behind the LZ4 `vendor_boot` ramdisks; why the A16 bootloader tolerates it is not verified (zero padding between them is the guess). `unlz4` ran on from the last vendor segment into ours and read the gzip header as a block length: `Decoding failed`, unpacking stopped, and the vendor's `/init` (→ `/system/bin/init`) was already unpacked, so Android's init ran, failed on the LuneOS userdata and asked for **recovery**: four rounds of a remote kit looked like a crash in our init that never ran. Two cheap checks would have caught it in round 1: a test `/init` whose first line is `echo b > /proc/sysrq-trigger` (no reboot → our init does not run), and a host replay of the kernel's unlz4 loop over the real `vendor_ramdisk*` + ours. Match the vendor's format on every device, even where the mismatch happens to boot (device-bluejay.md § Android 12 vendor).
+
+### 1.12 userdata: a journal-less filesystem is never really checked
+
+- `e2fsck -y` without `-f` trusts the superblock's clean flag. A filesystem with no journal that died mid-write still says clean, so the boot check returns 0 and mounts it ("mounting unchecked fs" in dmesg). Verified on the host with a corrupted image.
+- bluejay's userdata image was made with `-O ^has_journal`; a kernel panic during the container's first `/data` setup left 716 checksum errors under `/data/misc` and `/data/vendor`, and half the container crash-looped (device-bluejay.md § Round 7 in detail). Since meta-smartphone 1c428c954 `userdataimg.bbclass` keeps the journal, and 433d3bede makes `halium-boot.sh` run `e2fsck -f` when there is no journal, then add one with `tune2fs -O has_journal`, and log e2fsck's exit code (with its last lines if ≥ 4).
+- With a journal, e2fsprogs 1.47's `mke2fs.conf` also enables **`orphan_file`** (ext4 uses it from Linux 5.15). It is a *compat* feature, so older kernels mount the filesystem and ignore it: bluejay's `rootfs.img` has it and mounts on 5.10. Only the ro_compat `orphan_present` flag, which a 5.15+ kernel sets while orphans are pending, would force an older kernel to read-only. `userdataimg.bbclass` clears `orphan_file` anyway, to keep the image's feature set as it was (883a030b6).
+- Symptom in the container: services that touch `/data/vendor` or `/data/misc` exit with "Not a data message" (EBADMSG) or "Not a directory" (ENOTDIR). `dmesg | grep 'EXT4-fs error'` first.
 
 ### 1.11 Vermagic: match it rather than force it
 
@@ -419,6 +431,7 @@ Bring-up and debugging detail per radio is in connectivity.md (Wi-Fi incl. the r
 2. **Zero-interval GTimerSource spin.** A `GTimerSource` with `interval_ms == 0` expires the instant it is dispatched and re-arms without reaching poll: `sleepd` at 25% of a core, ~40,000 wakeups/s (fixed in sleepd `herrie/fix-zero-interval-timer`). Signature: a constant fraction of a core, enormous wakeup count, no I/O.
 3. **pulseaudio pinned by an uncorked stream.** A GStreamer pipeline left PLAYING after EOS keeps an uncorked sink input, so `module-suspend-on-idle` never suspends the sink. Diagnose with `pactl list sink-inputs` (`Corked: no` long after the sound ended); prove the cost with `pactl suspend-sink <sink> 1`. (The Qt 6 EOS case and its numbers: device-sargo.md § Idle health.)
 4. **Kernel debug spam wears flash.** A driver shipping a verbose `debug_mask` can nearly double idle writes (sargo's `qpnp_smb2`; device-sargo.md § Idle health). Silence it via module parameters in a `tmpfiles.d` rule — **not** via the device-config sparse overlay, which has no ordering against `systemd-tmpfiles-setup.service`.
+6. **A socket listener that will not accept spins.** `module-palm-policy` (pulseaudio) held one audiod connection and, when a second arrived, only logged `handle_io_event_socket could not create new connection on socket`: the listening socket stayed readable and the main loop ran flat out, 290,568 lines within ten minutes, journald at 11 min CPU in 26 min (bluejay, Android 12). It needs a pulseaudio restart to trigger (there the AoC DSP watchdog crash killed it twice and audiod reconnected twice), which is why sixteen other ports never saw it. Fix: drop the old connection and accept the new one (meta-webos-ports ab36507be, for pulseaudio-webos). Test any port with `kill -9` on pulseaudio and watch the journal rate.
 5. **Restart loops cost CPU.** Services restarting every few seconds keep cores busy and look like a slow port: on bullhead WebAppMgr every 6 s and sensorfwd every second kept four A53s busy, touch was slow and sound repeated. Look for restart loops before blaming performance (device-bullhead.md).
 
 ## Symptom → likely cause → where to look

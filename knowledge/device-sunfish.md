@@ -210,6 +210,35 @@ uses.
   `0e8eb08` — but does not stop Atlas launching: sargo rejects the identical file
   and runs Atlas.
 
+## The 20261202 kit (Dec 2026)
+
+Reported on 3 Dec 2026: `sunfish_20261202` stays on the Google logo, no adb, where
+`sunfish_20261116` worked. **Not diagnosed**: no logs from the failing boot yet. What a
+comparison of the two kits showed:
+
+- **Boot image:** same kernel source and toolchain, identical header and cmdline, still one
+  gzip ramdisk. Only `/init`, a rebuilt `wlan.ko`, and the dropped `v4l2loopback` differ.
+  The `/init` changes that run on a normal boot cannot block here: the recovery handover
+  needs `/system/bin/recovery`, which sunfish's ramdisk lacks, and the `.cryptofs` seeding
+  only warns on failure.
+- **Most of the change is on userdata:** `dummy-netd`, new and enabled on every Halium device
+  (meta-webos-ports 422cea4b4, `Restart=always`, ordered before ofono); a udev rule running
+  `android-gadget-rebind` on every UDC `change` event (meta-smartphone 9e57e3a40), which could race the
+  first gadget bind and would explain "no adb" (a suspicion only); the Halium GSI
+  20261108 → 20261116-1; 277 rootfs packages, `luneos-device-config` r27 → r45 with the
+  `41-sim-hotplug` and `45-vowifi` generators.
+- The installer was rewritten: it boots `boot-los232.img` to reach fastbootd for `vendor`,
+  then flashes LuneOS's boot and userdata.
+- Ruled out: the `/vendor` oem fallback (returns when vendor is mounted), the old-kernel
+  coredump unit (< 3.12 only), `vendor-los232.img` (same file in both kits).
+- This session's bluejay findings mostly do not apply: no `vendor_boot` to chain behind,
+  no `MODPROBE_PATH` on 4.14, Adreno not Mali. What does: get the failed boot's record
+  first. Its journal is on userdata (`/var/log/journal`); `fastboot boot` the kit's
+  `debug/boot-sunfish-luneos-initrd-shell.img` and run `collect-logs.sh`. `adb devices`
+  showing `unauthorized` would mean LuneOS and adbd run and only the UI is stuck.
+- The debug shell now gets **NCM** when RNDIS and ECM are missing, as on sunfish's
+  msm-4.14 (meta-smartphone cc363652f), so telnet works there.
+
 ## Open issues
 
 - Wifi, audio, sensors and BT with the module overlay (rev 8+) — not recorded.
@@ -227,6 +256,7 @@ uses.
   differs from SIM: 6fb7`), restarting every nine seconds; no backtrace because
   `systemd-coredump` is disabled on the device.
 - NFC: retest at the corrected `ApiLevel`.
+- The 20261202 kit not booting (§ The 20261202 kit).
 
 ## Sources
 
