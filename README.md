@@ -10,8 +10,8 @@ Modelled on [webOSArchive/webos-mcp](https://github.com/webOSArchive/webos-mcp),
 but for LuneOS device porting rather than legacy webOS app development.
 
 The knowledge was distilled from real ports and bring-ups: Pixels on GKI
-(bluejay, panther, tegu) and pre-GKI kernels (sargo, sunfish, bramble), MediaTek phones
-and tablets (mindphone, q25, mp01, brax3, lagos, radon, titan, titanpocket, sm-t220), Qualcomm
+(bluejay, panther, tegu, tokay, cubs) and pre-GKI kernels (sargo, sunfish, bramble), MediaTek phones
+and tablets (mindphone, q25, mp01, brax3, lagos, radon, titan, titanpocket, sm-t220, m6t), Qualcomm
 Tier B devices from 2015 to 2020 (a3-2015-halium, bullhead, athena, fajita, surya, vince),
 and a Spreadtrum tablet (goyavewifi). The
 device index in `architecture` lists each with its tier, kernel, vendor, GSI and
@@ -102,6 +102,8 @@ kernel, vendor, GSI and state for each.
 | `device-bluejay` | Google Pixel 6a | Google Tensor gs101 |
 | `device-panther` | Google Pixel 7 | Google Tensor G2 gs201 |
 | `device-tegu` | Google Pixel 9a | Google Tensor G4 zumapro |
+| `device-tokay` | Google Pixel 9 | Google Tensor G4 zumapro |
+| `device-cubs` | Google Pixel 11 | Google Tensor G6 |
 | `device-sunfish` | Google Pixel 4a | Qualcomm SM7150-AB (730G) |
 | `device-bramble` | Google Pixel 4a 5G | Qualcomm SM7250 (765G) |
 | `device-mindphone` | GreenTouch MindPhone | MediaTek MT6739 |
@@ -110,6 +112,7 @@ kernel, vendor, GSI and state for each.
 | `device-brax3` | BraX3 | MediaTek MT6835 (Dimensity 6300) |
 | `device-lagos` | Motorola moto g06 | MediaTek MT6768 (G81) |
 | `device-radon` | FuriLabs FuriPhone FLX1s | MediaTek MT6877 |
+| `device-m6t` | Meizu M6T | MediaTek MT6750 |
 | `device-titanpocket` | Unihertz Titan Pocket | MediaTek MT6771 (P70) |
 | `device-titan` | Unihertz Titan | MediaTek MT6771 (P60) |
 | `device-sm-t220` | Samsung Galaxy Tab A7 Lite Wi-Fi | MediaTek MT8768T |

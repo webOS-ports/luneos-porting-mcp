@@ -316,7 +316,8 @@ anything older, so going back to an older boot image means unlocking first.
 - NFC on the Android 12 vendor (HIDL `nfc@1.2-service.st`): `coreInitialized()` was called
   with no argument and the ST54J faulted every half second; fixed in nfcd-binder-plugin
   (meta-webos-ports 1fc7cd285), tested only on a Pixel 9a's AIDL HAL.
-- Whether the 17.0 GSI still needs `deviceinfo_hybris_vendor_first` is not checked.
+- Whether the 17.0 GSI still needs `deviceinfo_hybris_vendor_first` is not checked for
+  bluejay's vendors; the Pixel 9's cp3a vendor still needs `libdmabufheap.so` from it.
 
 ## Android 12 vendor (SD2A), Dec 2026
 

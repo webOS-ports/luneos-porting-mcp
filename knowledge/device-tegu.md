@@ -88,7 +88,8 @@ build of the day before `20261220-1`. What the first boots needed, in the order 
 - **Vendor-first libraries.** 52 vendor ELF files (`libGLES_mali.so`, `mapper.pixel.so`, the
   allocator) need symbols the Halium 16 GSI's `libc++.so` and `libdmabufheap.so` lack:
   `deviceinfo_hybris_vendor_first="libc++.so libdmabufheap.so"`, without which the
-  compositor cannot start.
+  compositor cannot start. Under the 17.0 GSI 8 files of this vendor build still need the
+  vendor's `libdmabufheap.so` (counted for tokay, whose vendor is the same build).
 - **Properties nothing set.** The health HAL waited for `bpf.progs_loaded`, and audio and
   sensors for health; Trusty's storage proxy waited for `ro.fstype.data`, and fingerprint
   for Trusty. Fixed generically with `prop.halium`, with vold's checkpoint committed by
@@ -168,7 +169,6 @@ every Pixel (installing.md § Anti-rollback): the analysis is for `cp3a.261005.0
 - Suspend is untested.
 - Why the USB gadget HAL aborts was not found out; it is stubbed.
 - `MACHINE_DISPLAY_PPI = "425"` is arithmetic, unverified under LuneOS.
-- Whether the 17.0 GSI still needs `deviceinfo_hybris_vendor_first` is not checked.
 - The retry path of biomd's shared-secret agreement has not been seen to run; the first call
   succeeded here.
 - A very short touch used to leave the sensor lit for three seconds; fixed in

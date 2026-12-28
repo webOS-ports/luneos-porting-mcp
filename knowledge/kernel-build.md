@@ -103,6 +103,51 @@ port, each costs a build cycle (found on the Q25; see device-q25.md):
 
 Plus `CROSS_COMPILE_COMPAT=arm-linux-gnueabi-` wherever `CONFIG_COMPAT_VDSO=y`.
 
+### android16-6.12: Rust, pahole and two Kleaf settings
+
+The first 6.12 GKI build (cubs, Pixel 11, 6.12.81, KMI generation 6;
+`linux-halium-gki_6.12.bb`) needs more than a newer Clang, and a plain kbuild run that
+looks right still misses every CRC.
+
+**Toolchain, all fetched by commit** (`gki-clang.bbclass`):
+
+| Piece | Recipe | Why |
+|---|---|---|
+| Clang 19.0.1 r536225 | `android-clang-r536225-native` | the version string of the stock kernel; tip of `main-kernel-2025`, the branch the `common-android16-6.12` manifest follows |
+| pahole | `android-kernel-build-tools-android16-6.12-native` | the stock kernel reports `CONFIG_PAHOLE_VERSION=125`, and pahole's version is a Kconfig input on 6.12; gs-6.1's 1.23 would not reproduce the stock configuration |
+| rustc 1.82.0.p2 + library sources | `android-rust-1.82.0.p2-native` | `CONFIG_RUST=y`; the kernel builds core/alloc from `RUST_LIB_SRC`, as `build.config.constants` pins |
+| bindgen | `android-clang-tools-android16-6.12-native` | with the pinned Clang's libclang |
+
+`GKI_RUST_VERSION` and `GKI_CLANG_TOOLS` select them; `do_check_toolchain` fails early if
+rustc, the library sources or bindgen are missing. Recipes that set neither are unchanged.
+Configure checks what Kconfig could drop silently and the KMI would notice: the exact
+llvm-project commit, `RUST`, `GENDWARFKSYMS`, `DEBUG_INFO_BTF_MODULES` and the stock
+CLANG/RUSTC/PAHOLE versions. DWARF is stored uncompressed: CRCs now come from DWARF, read by
+a host tool against the build host's libdw.
+
+**The two settings Kleaf exports for every GKI build and kbuild does not.** The first build
+had 2606 of the 3848 vmlinux symbols the stock modules import with a different CRC, and all
+16 of `rust_binder.ko`'s Rust imports unresolved. Not the config fragment: built with our
+config and with stock `gki_defconfig`, the objects exporting the last mismatched symbols had
+byte-identical symtypes.
+
+- `KBUILD_GENDWARFKSYMS_STABLE=1` (`_setup_env.sh`): the kABI rules in `android_kabi.h`,
+  reserved padding included, only count with `gendwarfksyms --stable`. Run by hand on the
+  same objects, `--stable` gives exactly the stock CRCs and plain mode does not.
+- `RUSTC_FORCE_RUSTC_VERSION=rustc-android` (`kleaf/impl/kernel_env.bzl`): rustc hashes its
+  version string into every crate's symbol names. With the same rustc build as stock but
+  without the pinned string, the core and kernel crates got other hashes.
+
+**`MODULE_SIG_PROTECT` on 6.12** has no prompt and is on whenever
+`MODULE_SIG_PROTECT_LIST` is non-empty, so the fragment empties the list and configure fails
+if the option comes back (kmi-crc-matching.md § A failure class invisible to CRC checks). It
+moves no CRC. `TRIM_UNUSED_KSYMS`, which gates imports on 6.12, stays off.
+
+Result from a clean build: 0 CRC mismatches and 0 unresolved symbols against the 4 KiB-page
+modules of both cubs factory builds (`vendor_kernel_boot` 199, `vendor_dlkm` 122 outside
+`16k-mode/`, `system_dlkm` 71) plus our `hci_vhci.ko`, 24,980 symbol uses each. The
+`16k-mode/` modules are for the 16 KiB-page kernel and are not checked. Not booted.
+
 ### Vendor-hook modules and the ACK tag
 
 Factory vendor modules can be built against a **newer** ACK tag than the kernel

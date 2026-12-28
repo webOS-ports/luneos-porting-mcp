@@ -168,6 +168,8 @@ The GSI column is the generation each device was last recorded on; the recipes a
 | `bluejay` | Google Pixel 6a | Google Tensor gs101 | A | ACK android14-6.1 (linux-halium-gki_6.1); 5.10 kit for the Android 12 vendor | Android 16 (CP1A) and 17 (CP4A); Android 12 SD2A on a tester's phone | 17.0 arm64 | fully working per the owner (28 Dec 2026), suspend untested; boots with the bootloader locked to our AVB key (device-bluejay.md) |
 | `panther` | Google Pixel 7 | Google Tensor G2 gs201 | A | bluejay's kernel binary | Android 16 bp4a | 16.0 arm64 | host-side verified (204/204 modules); never flashed |
 | `tegu` | Google Pixel 9a | Google Tensor G4 zumapro | A | bluejay's android14-6.1 kernel (linux-halium-gki_6.1) | Android 17 cp3a, AIDL-only HALs | 17.0 arm64 | fully working per the owner (28 Dec 2026), suspend untested (device-tegu.md) |
+| `tokay` | Google Pixel 9 | Google Tensor G4 zumapro | A | the same android14-6.1 kernel | Android 17 cp3a (tegu's build) | 17.0 arm64 | built and verified host-side (340 modules); machine never recorded as run (device-tokay.md) |
+| `cubs` | Google Pixel 11 | Google Tensor G6 | A | GKI android16-6.12, 6.12.81 with Rust (linux-halium-gki_6.12) | Android 17 cp4a | 17.0 arm64 | kernel KMI-clean host-side; never run on hardware (device-cubs.md) |
 | `sunfish` | Google Pixel 4a | Qualcomm SM7150-AB (730G) | B | 4.14.357 LineageOS, own vendor-module build | LineageOS 23.2 (SDK 36) | 16.0 arm64 | fully working, confirmed by an end user (17 Nov 2026) (device-sunfish.md) |
 | `bramble` | Google Pixel 4a 5G | Qualcomm SM7250 (765G) | B | 4.19.325 LineageOS redbull | LineageOS 23.2 | 16.0 arm64 | built and verified host-side; never booted |
 | `mindphone` | GreenTouch MindPhone | MediaTek MT6739 | B, 32-bit | 4.14.186 vendor tree | Android 11, VNDK 30 | 16.0 arm | UI, Wi-Fi, BT, dual-SIM, audio and T9 work |
@@ -182,6 +184,7 @@ The GSI column is the generation each device was last recorded on; the recipes a
 | `a3-2015-halium` | Samsung Galaxy A3 (2015) | Qualcomm MSM8916 | B, 32-bit | 3.10.108 | LineageOS 18.1, VNDK 30 | 16.0 arm | UI, modem, Wi-Fi, BT, audio, camera work |
 | `goyavewifi` | Samsung Galaxy Tab 3 Lite 7.0 Wi-Fi (SM-T113) | Spreadtrum SC7730S | B, 32-bit | 3.10.103 community sc8830 | LineageOS 16.0, VNDK 28 | 16.0 arm | UI draws, touch works (tester, 16 Oct); rest untested |
 | `bullhead-halium` | LG Nexus 5X | Qualcomm MSM8992 | B | 3.10.108 LineageOS (arm64) | LineageOS 21, no VNDK | 16.0 arm64 | UI; most subsystems work; BT and headphone jack in progress |
+| `m6t-halium` | Meizu M6T | MediaTek MT6750 | B, 32-bit userland on an arm64 kernel | 3.18.140 ReMeizu tree | Android 7 (Flyme) through a Halium 9 build, VNDK 28 | 17.0 arm | UI, Wi-Fi, BT, audio, sensors, cameras, Waydroid work; modem finds networks, not registered (device-m6t.md) |
 | `athena` | BlackBerry KEY2 | Qualcomm SDM660 | B | 4.19.325 | LineageOS 22 (A15) | 16.0 arm64 | lock screen; BT, NFC, sensors, camera broken |
 | `fajita` | OnePlus 6T | Qualcomm SDM845 | B | 4.9.337 LineageOS | LineageOS 22.2 (A15) | 16.0 arm64 | builds, verified host-side; never run on hardware |
 | `surya` | Xiaomi POCO X3 NFC | Qualcomm SM7150-AC (732G) | B | 4.14.356 LineageOS | /e/OS A15 | 16.0 arm64 | container up once; otherwise untested |

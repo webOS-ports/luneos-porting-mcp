@@ -305,6 +305,49 @@ A converted image can be published next to the GSI as `<machine>-vendor.img` in 
 instead of deriving it (sm-t520 does). Such a device must use the GSI unmodified, or the GSI it
 gets is not the one the image was made against.
 
+### A root path the GSI has no directory for: the container-root overlay
+
+The GSI is loop-mounted read-only, so a vendor that needs root-level paths the GSI lacks used
+to get them patched into the image (`HALIUM_LEGACY_GSI_LINKS`), which pins that device to an
+unshareable GSI and keeps it off the published-`vendor.img` path. MediaTek's `ccci_fsd` is
+the case: it looks for the modem's protected files at the hardcoded `/protect_f` and
+`/protect_s`. With `ANDROID_ROOT_OVERLAY = "1"` in the machine, `pre-start.sh` stacks a
+tmpfs overlay on the container root (lowerdir the pristine GSI) before the sub-mounts are
+bound in, and creates the two symlinks there, pointing at the partitions `mount-android.sh`
+mounted under `/mnt/vendor`. `LXC_ROOTFS_WRITABLE` stays 0, so the init.rc-patching hooks
+still skip and Android remounts `/` read-only itself. `post-stop.sh` undoes the overlay and
+its lowerdir bind; before that a stop left `/run/aroot/lower` pinning the GSI's loop device
+and the next start reused the stale overlay (meta-smartphone 3e267fbdd, 6d9204702; tested on
+the Meizu M6T). The machine then sets `HALIUM_LEGACY_GSI_AUTODETECT = "0"` and no
+`HALIUM_LEGACY_GSI_LINKS`, as the prebuilt guard in `android-system-image-legacy-gsi.inc`
+requires.
+
+### An Android 7 MediaTek vendor (Meizu M6T)
+
+What the M6T added to the legacy tooling (meta-smartphone 2bcc1a669, 179d51662, f3238ffb6;
+worked example: device-m6t.md):
+
+- `HALIUM_LEGACY_RENAME_LIBS` gives a vendor library another file name and soname, so that
+  one of ours can take the old name and pass calls on to the original.
+- A `HALIUM_LEGACY_LD_SHIMS` entry can name old libraries after the shim; the dependency on
+  those is dropped, for a shim that has what is used of them. A binary that calls a library
+  without linking it (`mnld|liblog.so`) gets it added the same way.
+- `HALIUM_LEGACY_DROP_FILES` leaves vendor files out, and shims are matched by ELF class:
+  a 64-bit vendor build under the 32-bit GSI brings 64-bit libraries in `/vendor/lib` that
+  hide the 32-bit ones, and a 64-bit service's seccomp policy kills its 32-bit replacement
+  with SIGSYS.
+- `android-system-image-legacy-a9-services` (all 32-bit, built from a Halium 9 tree) gained
+  configstore, vndservicemanager, libnativehelper, a sensors service, the Bluetooth HAL
+  service, `HALIUM_LEGACY_A9_MTK_RIL` (the vendor's `mtk-ril.so` in a rild that offers
+  `android.hardware.radio@1.1`, since such a vendor's mtkrild speaks a socket protocol oFono
+  does not), `HALIUM_LEGACY_A9_GNSS`, `HALIUM_LEGACY_A9_CAMERA_IMPL` (the Android 9 camera
+  provider, changed to leave out a camera without the required metadata instead of crashing)
+  and `HALIUM_LEGACY_A9_KEYMASTER` (the keymaster@3.0 service).
+- `HALIUM_LEGACY_SKIP_SERVICES` also skips services in the vendor's own scripts; a service
+  that waits for a property must be listed, because `start-android-hals.sh` starts those.
+- libhybris has an optional sphal namespace for an old vendor (`HYBRIS_SPHAL_PATHS` on the
+  host) and a Mali-TLS pthread-key shadow hook for the old MT6750 Mali blob (patch 0008).
+
 ## GSI-side fixes for legacy vendors
 
 - `system/linkerconfig` (branch luneos/sphal-vndk-legacy): let sphal link libbinder.so and libui.so from

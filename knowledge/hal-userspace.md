@@ -153,8 +153,11 @@ committed vold's checkpoint itself, which nothing else does here.
   `mapper.pixel.so`, the allocator; 52 ELF files on tegu) need `std::__1::__hash_memory`
   and `BufferAllocator::~BufferAllocator`, which the Halium 16 GSI's `libc++.so` and
   `libdmabufheap.so` lack; without `"libc++.so libdmabufheap.so"` the compositor cannot
-  start (generator `06-hybris-vendor-first`). Whether the 17.0 GSI's own copies now have the
-  symbols is not checked; the three Pixel adaptations still set it.
+  start (generator `06-hybris-vendor-first`). Counted over every ELF in
+  `/vendor` of cp3a.261005.005 (the Pixel 9 and 9a build): 52 files need it under the Halium
+  16 GSI and **8 still do under the 17.0 one, for `libdmabufheap.so` only**, so the key stays.
+  An Android 16 vendor (tokay's bp3a) needed none of it. For a new vendor, simulate the load
+  GSI-first and vendor-first before the first boot.
 
 ### udev rules from the container's own ueventd files — the next derivation to adopt
 
