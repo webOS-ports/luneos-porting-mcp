@@ -58,7 +58,7 @@ LuneOS initramfs + SDM670 dtb, deployed as `Image.gz-dtb-sargo.fastboot`.
 
 **The bootloader drops command-line arguments it does not recognise** (measured with a
 `zz.marker=1` canary), so an `enable_adb` in the boot header never reaches `/proc/cmdline`.
-The debug image is a kernel rebuild with `LUNEOS_ENABLE_ADB=1` (`make-debug-boot.sh` in the
+The debug image is a kernel rebuild with `KERNEL_DEBUG_BOOT_TO_ADB = "1"` (`make-debug-boot.sh` in the
 kit), as is `no_low_battery_hold` (kernel-config.md § The kernel command line). sargo's kernel
 has `USB_CONFIGFS_ECM`/`_ACM` unset, so the default gadget is RNDIS telnet (debugging.md §
 The telnet / USB-networking ladder).

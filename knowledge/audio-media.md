@@ -17,6 +17,27 @@ extra module/card arguments; UT wires them via its DeviceInfo key
 | Volume keys / slider do nothing | `hw_volume=false` |
 | PulseAudio crashes in a voice call, or the call is silent | `use_legacy_stream_set_parameters=true` |
 
+**AIDL-only audio HAL (Pixel 9, 9a).** The vendor ships `android.hardware.audio.core`
+(`audio.service-aidl.aoc`) and no `audio_policy_configuration.xml`; its
+`audio.primary.default.so` is the 52 KB AOSP stub. `module-droid-card` runs its AIDL backend
+(`PACKAGECONFIG` `aidl` in pulseaudio-modules-droid 17.0.103; libgbinder reads the FMQ
+descriptors) and names the sink and source after the HAL's mix ports,
+`sink.primary-playback` and `source.primary-capture`, not the XML's `primary_output` /
+`primary_input`. audiod's `pcm_output` did not exist until the machine remapped them, and UI
+sounds stayed silent:
+
+```
+WEBOS_PCM_OUTPUT_MASTER = "sink.primary-playback"
+WEBOS_PCM_INPUT_MASTER = "source.primary-capture"
+```
+
+PulseAudio is restarted when the AIDL HAL dies. Played and recorded on tegu, 19 Dec 2026
+(device-tegu.md). On the same HAL, a source that reconfigures (a second recording with
+another sample spec, or the last one closing) moves all its streams at once, and
+pulseaudio-module-palm-policy's `move_finish` hook touched streams still in mid-move whose
+source was NULL: SIGSEGV with the sound recorder on a Pixel 9a, and no sound until reboot on
+a Pixel 9. It skips those streams now (meta-webos-ports e26a88d0c).
+
 Two compat shims for awkward vendor audio HALs:
 
 - **HAL cannot be dlopen'd directly** (some vendors): symlink

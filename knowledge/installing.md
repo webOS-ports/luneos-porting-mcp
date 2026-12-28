@@ -191,6 +191,12 @@ match the factory image you analysed to what is on the device, and redo the anal
 device is on a newer build. Device specifics: device-bluejay.md § Install,
 device-panther.md § Install.
 
+A Pixel can also boot LuneOS with the bootloader **locked** to LuneOS's own key
+(`avb_custom_key`), with the rootfs in `super` instead of userdata: boot-images.md § Signing
+with our own AVB key, and device-bluejay.md § Locked bootloader for the install order. While
+locked, never erase or replace `avb_custom_key`, and never flash a boot image with a lower
+rollback index than the one last booted.
+
 ### Old factory images
 
 Google drops older builds from its factory page and `dl.google.com` then answers 404, but the

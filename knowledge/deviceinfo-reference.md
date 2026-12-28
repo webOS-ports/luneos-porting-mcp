@@ -167,7 +167,15 @@ empty by `luneos-device-config` first.
 | `deviceinfo_device_pixel_ratio` | WebAppMgr / Chromium device scale factor |
 | `deviceinfo_target_css_width` | alternative to the ratio: the CSS width apps should get |
 | `deviceinfo_compositor_geometry` | e.g. `800x600+0+0r270s1` for a panel mounted rotated; also drives evdevtouch rotation |
-| `deviceinfo_force_hwc2` | `1` → `QT_QPA_FORCE_HWC2=1`, stops the compositor opening the hwcomposer HAL a second time (MediaTek: the second `HWCMediator` fights for DRM master) |
+| `deviceinfo_force_hwc2` | `1` → `QT_QPA_FORCE_HWC2=1`, stops the compositor opening the hwcomposer HAL a second time (MediaTek: the second `HWCMediator` fights for DRM master; bluejay: the in-process `hwcomposer.gs101.so` takes the pixel display service from the composer service and the under-display fingerprint sensor never lights, device-bluejay.md § Fingerprint) |
+| `deviceinfo_hybris_vendor_first` | space-separated library names libhybris takes from `/vendor` before the GSI's (generator `06-hybris-vendor-first`). `"libc++.so libdmabufheap.so"` on bluejay, panther and tegu (hal-userspace.md § Per-device properties and stops from deviceinfo) |
+| `deviceinfo_android_props` | space-separated `name=value` properties set before the vendor's daemons start (the Tensor RIL's `persist.radio.multisim.config=dsds` and `persist.vendor.ril.camp_on_earlier=1`) |
+| `deviceinfo_android_stop_services` | services to stop that the vendor's init starts by itself and that only crash here (`vendor.usb-gadget-hal`, bluejay's `DM-daemon`) |
+| `deviceinfo_binder_ext_plugin` | the ofono-binder-plugin extension and its arguments, e.g. `slsi:manufacturer=Google;model=Pixel 9a;radioExternal=aidl`. For `slsi`: `protocol=2` is the default and matches the Android 16 and 17 Tensor vendors, the Android 12 one needs `protocol=1`; `radioExternal=aidl` where the vendor manifest has `IOemSlsiRadioExternal` only as AIDL (tegu); `vowifi=preferred` for Wi-Fi first |
+| `deviceinfo_binder_card_slots` | how many of the modem's card slots to offer. bluejay's modem reports three (tray, eSIM, an empty second eUICC slot that the eSIM page offered as a third SIM): `"2"` |
+| `deviceinfo_vowifi_modem` | `"true"`: the modem runs IMS and VoWiFi itself over an ePDG tunnel luneos-vowifi keeps up on the host (Shannon modems with the vendor's `wfc-pkt-router`) |
+| `deviceinfo_torch_sysfs_path` | where nyx writes the torch state. `/run/torch-bridge/switch` on the Tensor Pixels, whose flash sits behind the LWIS camera framework with no `/sys/class/leds` node: halium-torch-bridge turns writes into the camera provider's `setTorchMode()` (HIDL or AIDL), and its unit starts only when this line has reached `/etc/nyx.conf` |
+| `deviceinfo_display_cutouts`, `deviceinfo_display_corner_radii` | the camera cutout as `"x y w h"` and the four corner radii as `"a;b;c;d"`, in pixels. Take them from the vendor's framework-res overlay (`config_mainBuiltInDisplayCutoutRectApproximation`, `rounded_corner_radius_top`/`_bottom`) |
 | `deviceinfo_battery_sysfs_path`, `deviceinfo_battery_extra_sysfs_paths` | nyx battery supplies |
 | `deviceinfo_charger_usb_sysfs_path`, `deviceinfo_charger_ac_sysfs_path` | nyx charger supplies |
 | `deviceinfo_battery_critical_percent` | batteryd's percentage shutdown; `0` disables it (MP01: gauge reports -1) |

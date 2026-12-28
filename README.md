@@ -10,7 +10,7 @@ Modelled on [webOSArchive/webos-mcp](https://github.com/webOSArchive/webos-mcp),
 but for LuneOS device porting rather than legacy webOS app development.
 
 The knowledge was distilled from real ports and bring-ups: Pixels on GKI
-(bluejay, panther) and pre-GKI kernels (sargo, sunfish, bramble), MediaTek phones
+(bluejay, panther, tegu) and pre-GKI kernels (sargo, sunfish, bramble), MediaTek phones
 and tablets (mindphone, q25, mp01, brax3, lagos, radon, titan, titanpocket, sm-t220), Qualcomm
 Tier B devices from 2015 to 2020 (a3-2015-halium, bullhead, athena, fajita, surya, vince),
 and a Spreadtrum tablet (goyavewifi). The
@@ -101,6 +101,7 @@ kernel, vendor, GSI and state for each.
 | `device-sargo` | Google Pixel 3a | Qualcomm SDM670 |
 | `device-bluejay` | Google Pixel 6a | Google Tensor gs101 |
 | `device-panther` | Google Pixel 7 | Google Tensor G2 gs201 |
+| `device-tegu` | Google Pixel 9a | Google Tensor G4 zumapro |
 | `device-sunfish` | Google Pixel 4a | Qualcomm SM7150-AB (730G) |
 | `device-bramble` | Google Pixel 4a 5G | Qualcomm SM7250 (765G) |
 | `device-mindphone` | GreenTouch MindPhone | MediaTek MT6739 |

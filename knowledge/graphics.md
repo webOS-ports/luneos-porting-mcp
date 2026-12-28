@@ -78,6 +78,10 @@ keeps the stock interface, so check its imported and exported CRCs, vermagic and
 |---|---|---|---|
 | q25 (MT6789) | r32p1 `mali_kbase_mt6789.ko` | kernel tree, `drivers/gpu/mediatek/gpu_mali` | fixed (meta-zinwa `0004`); Waydroid reached `sys.boot_completed` |
 | bluejay (gs101), A16 bp4a and A12 SD2A | Google's `mali_kbase.ko`, **`gpu_dvfs_kctx_init()`** (Pixel DVFS code, not `kbase_context_common_init`) | vendor module, no source used | `find_get_pid(tgid)` + `get_pid_task()` with **no NULL check**: a kernel oops at `gpu_dvfs_kctx_init+0x48/0x50` on the first GPU client, a reset every ~32 s, rather than `-ESRCH`. Binary patch of one instruction, the tgid load becomes `mov w0, #1` (the container's init): bp4a file offset `0x9cae4` (`ldr w0,[x9]`), SD2A `0x61f10` (`ldr w0,[x8]`), applied only to the known sha256 (meta-smartphone ad7a20179 initramfs, 0d9d2fce8 `vendor_dlkm`); A12 fix confirmed on hardware (round 7 reached the UI) |
+| bluejay, Android 16 CP1A.260405.005 and Android 17 CP4A.261105.040.A1 / CP4A.261205.008.B2 | same `gpu_dvfs_kctx_init()` | vendor module in `vendor_dlkm` | each factory build ships its own `mali_kbase.ko`, so each needs its own sha256 entry in `VENDOR_DLKM_PATCHES`; without one the module stays stock and the kernel oopses at the first GPU context (about 20 s into every boot on CP1A before its entry). On both CP4A builds the instruction is `ldr w0,[x9]` at `gpu_dvfs_kctx_init+0x34`, file offset `0x98ec8` (meta-smartphone c44b8a2db); on CP1A file offset `0x98aac` |
+| panther (gs201), Android 17 cp2a.260705.006 | same sequence: `ldr w0,[x9]` at `+0x34`, the two calls, then `ldr x9,[x8,#0x838]` on the result | `vendor_dlkm` | file offset `0xacd84` (791d70a02); not seen on hardware here |
+| tegu (zumapro), Android 17 CP3A.261005.005 | same bug | `vendor_dlkm` | `.text 0x6ec80`, file offset `0xadaf8`, sha256 `ca86b7ba…` → `3d42ae3b…` (5d41adedd); the compositor runs on the phone |
+| tokay (zuma) | same bug | bp3a.251105.015: `vendor_kernel_boot` **only**, so the initramfs patches it (file offset 688732, `764e5238…` → `e2f846ec…`); cp3a.261005.005: `vendor_dlkm`, byte for byte tegu's module | host-side only, never seen oopsing on a Pixel 9 |
 | brax3 (MT6835) | r38p1 `mali_kbase_mt6835.ko` | **out of tree**: BaseOS `vendor/mediatek/kernel_modules` (`gpu/mt6835` → `gpu_mali/mali_valhall/mali-r38p1`) | same code, fixed (meta-brax `0001`); host-side only |
 
 Spot it without source: the stock `.ko` imports `find_get_pid` and `pid_task` and
@@ -88,7 +92,7 @@ patch where the oops points rather than only where the string is. Where the driv
 decides how the patch gets in: on Android 12 bluejay it is in `vendor_boot` and the
 initramfs loads it, so the initramfs patches it in `/lib/modules` first; on Android 16 it is
 in `vendor_dlkm`, so `mount-android.sh` bind-mounts a patched copy, and `lxc-config` must
-share `/vendor_dlkm` with `rbind`, or the container loads the stock file. Droidian solves the same problem in its ACK kernel for the Q25 with a
+share `/vendor_dlkm` with `rbind`, or the container loads the stock file. **Every Tensor Pixel checked so far has the bug, and every factory build needs its own table entry**: on a new build, compare the module's sha256 with the table before the first boot, find `gpu_dvfs_kctx_init` and patch the tgid load at `+0x34`. `mount-android.sh` copies the module to `/run`, writes the 4 bytes, checks the result's sha256 and bind-mounts it over `/vendor_dlkm/lib/modules/<file>`; an unknown or already patched file is left alone. The table is fed to `read` with `printf`, not `echo`: dash's `echo` decodes the `\040\000…` escapes itself, so under a dash `/bin/sh` every entry failed its sha check (LuneOS's `/bin/sh` is bash, so no device was affected). Droidian solves the same problem in its ACK kernel for the Q25 with a
 gki_quirks `find_get_pid` hook instead (device-q25.md § Kernel).
 
 ## The display smoke-test ladder (SFOS HADK/hadk-hot)

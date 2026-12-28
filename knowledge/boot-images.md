@@ -146,6 +146,38 @@ The opposite case exists too: check whether the community ROM that already boots
 device ships or writes a vbmeta at all. If it does not, and its boot image carries no
 AVB footer, there is nothing to disable. (Found on athena; see device-athena.md.)
 
+### Signing with our own AVB key
+
+A bootloader that takes a user-set root of trust can boot LuneOS **locked**, in the yellow
+state, as GrapheneOS does on Pixels (`fastboot flash avb_custom_key`). The build side
+(meta-smartphone 6787c131b, c57e25a58):
+
+- `halium/avb.py` signs: `add_hash_footer()` writes a signed footer (flags 0, a rollback
+  index, optional properties), `make_vbmeta()` a signed top-level or chained vbmeta, and
+  `read_vbmeta()`/`parse_vbmeta()` read a stock one back. The RSA operation is the
+  `openssl` command's, as in avbtool. Without a key the footer is unchanged, byte for byte.
+- The algorithm follows the key's modulus: **RSA-4096** (`SHA256_RSA4096`, algorithm 2) for
+  a bootloader that takes the key as `avb_custom_key` (Pixels), **RSA-2048**
+  (`SHA256_RSA2048`, 1) for one that keeps a 2048-bit root of trust (an MTK lk with a
+  256-byte modulus slot). Both are byte-identical to avbtool 1.3.0's output.
+- `gki_bootimg.bbclass` signs the boot images when `AVB_SIGNING_KEY` (luneos-secrets) is set
+  and the machine gives `GKI_BOOTIMG_AVB_PARTITION_SIZE`, and deploys
+  `avb-pkmd-${MACHINE}.bin` for `avb_custom_key`. The rollback index defaults to the build
+  date, as Google uses the patch date. bluejay sets 67108864, the size in the footers of
+  Google's own boot images.
+- `scripts/luneos-avb-vbmeta.py` re-signs a stock build's `vbmeta`, `vbmeta_system` and
+  `vbmeta_vendor`: the stock hash, hashtree and property descriptors unchanged, every chain
+  pointed at our key, a rollback index no lower than the stock build's. Check the result with
+  `avbtool verify_image --follow_chain_partitions`; it must fail with Google's boot image, a
+  changed `vendor_boot` or another key.
+
+Two things a locked phone adds. **Locking wipes userdata**, which is where the rootfs
+normally lives, so the rootfs has to move somewhere the wipe does not reach and the wiped
+userdata has to be recreated on the next boot. And **rollback indexes become one-way**: once
+the phone has booted an image it refuses anything older while locked. The one device this
+runs on, with its partition layout and what is still made by scratch scripts:
+device-bluejay.md § Locked bootloader.
+
 ### The `skip_initramfs` trap
 
 Many Android 8–10 vendor kernels honour `skip_initramfs` and bypass the packed ramdisk
@@ -373,7 +405,10 @@ Same image + cmdline `enable_adb` → init panics into the initramfs debug shell
 the bootloader keeps the header cmdline, the debug image carries `enable_adb` there
 (`ANDROID_BOOTIMG_DEBUG_CMDLINE`, `gki_bootimg.bbclass`); where it drops or mangles it
 (kernel-config.md § The kernel command line), the debug image is a kernel rebuilt with
-`enable_adb` in `CONFIG_CMDLINE` (`LUNEOS_ENABLE_ADB=1`: sargo, sunfish, radon).
+`enable_adb` in `CONFIG_CMDLINE` (`KERNEL_DEBUG_BOOT_TO_ADB = "1"` in `conf/local.conf`: sargo, sunfish, radon).
+The switch was called `LUNEOS_ENABLE_ADB` until meta-smartphone c2bab7894 (24 Dec 2026); the old
+name has no alias, so a `local.conf` or test kit that still sets it builds a normal kernel
+without saying so. Twelve kernel recipes read it, each defining it right after its `require` lines.
 **Unresolved:** bluejay's file says the Pixel bootloader drops unrecognised header
 arguments, yet the bluejay/panther debug images rely on header `enable_adb`; whether that
 works under `fastboot boot` on Tensor is not recorded. On Pixels,
@@ -383,7 +418,7 @@ the push/rescue channel. Using the shell it drops into: debugging.md § The debu
 **The shell has to be built in.** Since meta-smartphone 20c6d7f07 (12 Nov 2026) the
 root shells (telnetd, the ACM getty, adbd, `/bin/sh` on a failed boot) exist only in an
 initramfs built with `INITRAMFS_DEBUG_SHELL = "1"` (weak default `"0"` in meta-android's
-`layer.conf`; a `LUNEOS_ENABLE_ADB = "1"` kernel turns it on). In a release build
+`layer.conf`; a `KERNEL_DEBUG_BOOT_TO_ADB = "1"` kernel turns it on, in meta-android and meta-mainline). In a release build
 `enable_adb` only logs `initrd: enable_adb ignored, no debug shell in this build
 (INITRAMFS_DEBUG_SHELL)` and the boot continues, so a kit's `-debug` image cut from a
 release build boots exactly like the release image. Check `initramfs_debug_shell` in the

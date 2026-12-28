@@ -116,7 +116,7 @@ Last measured results, kit rev 9 (25 Sep 2026), superseded by the end user's rep
   dtbo overlays.
 - **Cmdline:** the bootloader drops arguments it does not recognise, so anything
   LuneOS needs goes in `CONFIG_CMDLINE` (kernel-config.md § The kernel command
-  line); `LUNEOS_ENABLE_ADB=1` builds the debug shell's flag in.
+  line); `KERNEL_DEBUG_BOOT_TO_ADB = "1"` builds the debug shell's flag in.
 
 ### Rejected paths
 
