@@ -12,7 +12,7 @@ but for LuneOS device porting rather than legacy webOS app development.
 The knowledge was distilled from real ports and bring-ups: Pixels on GKI
 (bluejay, panther, tegu, tokay, cubs) and pre-GKI kernels (sargo, sunfish, bramble), MediaTek phones
 and tablets (mindphone, q25, mp01, brax3, lagos, radon, titan, titanpocket, sm-t220, m6t), Qualcomm
-Tier B devices from 2015 to 2020 (a3-2015-halium, bullhead, athena, fajita, surya, vince),
+Tier B devices from 2015 to 2020 (a3-2015-halium, bullhead, suzu, athena, fajita, surya, vince),
 and a Spreadtrum tablet (goyavewifi). The
 device index in `architecture` lists each with its tier, kernel, vendor, GSI and
 status; every device has its own `device-<codename>` topic. Material from the
@@ -119,6 +119,7 @@ kernel, vendor, GSI and state for each.
 | `device-a3-2015-halium` | Samsung Galaxy A3 (2015) | Qualcomm MSM8916 |
 | `device-goyavewifi` | Samsung Galaxy Tab 3 Lite 7.0 Wi-Fi (SM-T113) | Spreadtrum SC7730S |
 | `device-bullhead` | LG Nexus 5X | Qualcomm MSM8992 |
+| `device-suzu` | Sony Xperia X | Qualcomm MSM8956 |
 | `device-athena` | BlackBerry KEY2 | Qualcomm SDM660 |
 | `device-fajita` | OnePlus 6T | Qualcomm SDM845 |
 | `device-surya` | Xiaomi POCO X3 NFC | Qualcomm SM7150-AC (732G) |

@@ -185,6 +185,7 @@ The GSI column is the generation each device was last recorded on; the recipes a
 | `goyavewifi` | Samsung Galaxy Tab 3 Lite 7.0 Wi-Fi (SM-T113) | Spreadtrum SC7730S | B, 32-bit | 3.10.103 community sc8830 | LineageOS 16.0, VNDK 28 | 16.0 arm | UI draws, touch works (tester, 16 Oct); rest untested |
 | `bullhead-halium` | LG Nexus 5X | Qualcomm MSM8992 | B | 3.10.108 LineageOS (arm64) | LineageOS 21, no VNDK | 16.0 arm64 | UI; most subsystems work; BT and headphone jack in progress |
 | `m6t-halium` | Meizu M6T | MediaTek MT6750 | B, 32-bit userland on an arm64 kernel | 3.18.140 ReMeizu tree | Android 7 (Flyme) through a Halium 9 build, VNDK 28 | 17.0 arm | UI, Wi-Fi, BT, audio, sensors, cameras, Waydroid work; modem finds networks, not registered (device-m6t.md) |
+| `suzu` | Sony Xperia X | Qualcomm MSM8956 | B | 4.9.337 Chippa-a CAF tree (linux-sony-suzu) | unofficial LineageOS 20, VNDK 33, on the `oem` partition | 17.0 arm64 | fully working per the owner (28 Dec 2026), cellular untested (device-suzu.md) |
 | `athena` | BlackBerry KEY2 | Qualcomm SDM660 | B | 4.19.325 | LineageOS 22 (A15) | 16.0 arm64 | lock screen; BT, NFC, sensors, camera broken |
 | `fajita` | OnePlus 6T | Qualcomm SDM845 | B | 4.9.337 LineageOS | LineageOS 22.2 (A15) | 16.0 arm64 | builds, verified host-side; never run on hardware |
 | `surya` | Xiaomi POCO X3 NFC | Qualcomm SM7150-AC (732G) | B | 4.14.356 LineageOS | /e/OS A15 | 16.0 arm64 | container up once; otherwise untested |
