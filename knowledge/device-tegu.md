@@ -151,10 +151,6 @@ MACHINE=tegu bitbake luneos-bootimg-gki         # boot, init_boot, debug image
 bbappend for `halium-arm64` and `tegu` alike, and the adaptation is
 `luneos-device-config`'s `adaptations/tegu/deviceinfo`.
 
-The comments at the top of `tegu.conf` and of that deviceinfo still say nothing has run LuneOS
-on a Pixel 9a; they date from the day the machine was added (19 Dec) and the later commits say
-otherwise.
-
 ## Install
 
 Pure fastboot, panther's flow (installing.md § Flash steps per layout class):
