@@ -1,12 +1,14 @@
 # Device: tegu (Google Pixel 9a, Google Tensor G4 zumapro)
 
-Google Pixel 9a (`tegu`), Tensor G4 zumapro, GKI Tier A on bluejay's android14-6.1 kernel with an Android 17, AIDL-only vendor: UI, audio, cameras, fingerprint, both SIMs with IMS and VoWiFi work.
+Google Pixel 9a (`tegu`), Tensor G4 zumapro, GKI Tier A on bluejay's android14-6.1 kernel with an Android 17, AIDL-only vendor: fully working per the owner (28 Dec 2026), suspend untested.
 
 The first port whose vendor has no HIDL HAL at all and no hwservicemanager: composer (HWC3), audio, radio, Bluetooth, NFC, fingerprint and KeyMint are all AIDL. A boot-image machine in panther's shape (device-panther.md) that reuses bluejay's kernel (device-bluejay.md); nearly everything it needed was generic and is described in hal-userspace.md, audio-media.md and graphics.md. Its sibling tokay (Pixel 9) follows the same vendor build and has not run on hardware.
 
 ## Status (as of 28 Dec 2026)
 
 Each line is what a commit or deviceinfo comment records as seen on the phone, with its date.
+The owner reports the phone fully working on 28 Dec 2026, suspend untested; lines marked "per
+the owner" rest on that report alone.
 
 | Area | State | Notes |
 |---|---|---|
@@ -19,10 +21,11 @@ Each line is what a commit or deviceinfo comment records as seen on the phone, w
 | Modem | both modems powered and online (28 Dec); LTE, IMS registered, data passed (21 Dec, Odido) | DSDS, SLSI extension with AIDL radioExternal |
 | VoWiFi | works (20 Dec) | 5 LTE → Wi-Fi → LTE cycles, IMS registered over iwlan and back each time |
 | Wi-Fi | works | the VoWiFi cycles ran over it |
-| NFC | HAL initialises, discovery starts (20 Dec) | `CORE_INITIALIZED`, `POST_INIT_CPLT`, `RF_DISCOVER_RSP` ok; no tag was at hand |
+| NFC | works per the owner (28 Dec 2026) | on 20 Dec the HAL initialised and discovery started (`CORE_INITIALIZED`, `POST_INIT_CPLT`, `RF_DISCOVER_RSP` ok) with no tag at hand |
 | KeyMint shared secret | agreed at startup (28 Dec) | AIDL TEE + StrongBox, 2 participants (hal-userspace.md § KeyMint shared secret) |
 | Waydroid | PIN set and verified through the KeyMint bridge after a cold reboot (28 Dec) | `waydroid init --plan` picks the arm64-only images (994 MB download, 2.3 GB unpacked) |
-| Bluetooth, GNSS, sensors data, torch, suspend | not recorded | `gki-hci-vhci` is shipped, the torch bridge configured |
+| Bluetooth, GNSS, sensors, torch | works per the owner (28 Dec 2026) | `gki-hci-vhci` for Bluetooth, halium-torch-bridge for the torch |
+| Suspend | untested | |
 
 ## Platform facts
 
@@ -162,8 +165,7 @@ every Pixel (installing.md § Anti-rollback): the analysis is for `cp3a.261005.0
 
 ## Open issues
 
-- Bluetooth, GNSS, sensor data, torch and suspend have no recorded result.
-- NFC has not read a tag.
+- Suspend is untested.
 - Why the USB gadget HAL aborts was not found out; it is stubbed.
 - `MACHINE_DISPLAY_PPI = "425"` is arithmetic, unverified under LuneOS.
 - Whether the 17.0 GSI still needs `deviceinfo_hybris_vendor_first` is not checked.

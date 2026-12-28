@@ -165,9 +165,9 @@ The GSI column is the generation each device was last recorded on; the recipes a
 | Device | Product | SoC | Tier | Kernel | Vendor | GSI | State |
 |---|---|---|---|---|---|---|---|
 | `sargo` | Google Pixel 3a | Qualcomm SDM670 | B | 4.9.124 (linux-google-sargo) | Android 12.1, VNDK 32 | 16.0 (and 14.0) arm64 | full UI; most subsystems work; the GSI pilot |
-| `bluejay` | Google Pixel 6a | Google Tensor gs101 | A | ACK android14-6.1 (linux-halium-gki_6.1); 5.10 kit for the Android 12 vendor | Android 16 (CP1A) and 17 (CP4A); Android 12 SD2A on a tester's phone | 17.0 arm64 | UI, dual SIM with IMS, cameras, fingerprint, face unlock, Waydroid work; boots with the bootloader locked to our AVB key (device-bluejay.md) |
+| `bluejay` | Google Pixel 6a | Google Tensor gs101 | A | ACK android14-6.1 (linux-halium-gki_6.1); 5.10 kit for the Android 12 vendor | Android 16 (CP1A) and 17 (CP4A); Android 12 SD2A on a tester's phone | 17.0 arm64 | fully working per the owner (28 Dec 2026), suspend untested; boots with the bootloader locked to our AVB key (device-bluejay.md) |
 | `panther` | Google Pixel 7 | Google Tensor G2 gs201 | A | bluejay's kernel binary | Android 16 bp4a | 16.0 arm64 | host-side verified (204/204 modules); never flashed |
-| `tegu` | Google Pixel 9a | Google Tensor G4 zumapro | A | bluejay's android14-6.1 kernel (linux-halium-gki_6.1) | Android 17 cp3a, AIDL-only HALs | 17.0 arm64 | UI, audio, cameras, fingerprint, dual SIM with IMS, VoWiFi work (device-tegu.md) |
+| `tegu` | Google Pixel 9a | Google Tensor G4 zumapro | A | bluejay's android14-6.1 kernel (linux-halium-gki_6.1) | Android 17 cp3a, AIDL-only HALs | 17.0 arm64 | fully working per the owner (28 Dec 2026), suspend untested (device-tegu.md) |
 | `sunfish` | Google Pixel 4a | Qualcomm SM7150-AB (730G) | B | 4.14.357 LineageOS, own vendor-module build | LineageOS 23.2 (SDK 36) | 16.0 arm64 | fully working, confirmed by an end user (17 Nov 2026) (device-sunfish.md) |
 | `bramble` | Google Pixel 4a 5G | Qualcomm SM7250 (765G) | B | 4.19.325 LineageOS redbull | LineageOS 23.2 | 16.0 arm64 | built and verified host-side; never booted |
 | `mindphone` | GreenTouch MindPhone | MediaTek MT6739 | B, 32-bit | 4.14.186 vendor tree | Android 11, VNDK 30 | 16.0 arm | UI, Wi-Fi, BT, dual-SIM, audio and T9 work |

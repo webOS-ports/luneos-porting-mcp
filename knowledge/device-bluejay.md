@@ -7,25 +7,27 @@ The first Tensor port in the Halium family (no Halium, UT, Droidian or SFOS port
 ## Status (as of 28 Dec 2026)
 
 On the 6.1 kernel with an Android 16 or 17 vendor. Each line names where the result is
-recorded; which factory build a test ran on is given where the record has it. The Android 12
-kit has its own section below.
+recorded; which factory build a test ran on is given where the record has it. The owner
+reports the phone fully working on 28 Dec 2026, suspend untested; lines marked "per the owner"
+rest on that report alone. The Android 12 kit has its own section below.
 
 | Area | State | Notes |
 |---|---|---|
 | Kernel, initramfs, modules | works (hardware) | LZ4-legacy boot ramdisk (§ Boot image); every stock module of CP1A.260405.005 and CP4A.261205.008.B2 resolves (§ Kernel) |
 | Display / UI | works (hardware) | needs the `mali_kbase` patch for the exact factory build and `deviceinfo_hybris_vendor_first` (§ Vendor and GSI); booted to the UI on the Halium 17.0 GSI built the day before `20261220-1` |
 | Modem | works (hardware, 20 Dec) | both SIMs at once: Lebara in the tray and Lycamobile on the eSIM, both on LTE with IMS, data on the first, across a cold boot (§ Telephony) |
-| VoWiFi | set up; the ePDG tunnel has run on a bluejay | modem mode through ofono-binder-plugin-ext-slsi; calls over it not recorded |
+| VoWiFi | works per the owner (28 Dec 2026) | modem mode through ofono-binder-plugin-ext-slsi; the ePDG tunnel is recorded as up on a bluejay |
 | Wi-Fi | works | the VoWiFi tunnel and Waydroid downloads ran over it |
-| Bluetooth | `gki-hci-vhci` shipped | the same module loaded by hand gave a Pixel 7 an adapter; a bluejay result is not recorded |
+| Bluetooth | works per the owner (28 Dec 2026) | needs `gki-hci-vhci`: no stock partition ships `hci_vhci.ko` |
 | Cameras | work (hardware, 19 Dec) | cameraserver finds 2, both take pictures; on the 16.0 GSI an Android 17 vendor needed Android 17's `libcamera_metadata.so` (§ Vendor and GSI) |
 | Fingerprint | works (hardware, 28 Dec) | enrolling, unlocking, a wrong finger, five misses then PIN; needs `deviceinfo_force_hwc2` (§ Fingerprint) |
 | Face unlock | works on the CPU (26 Dec) | libfart with TensorFlow Lite; the image has no `libneuralnetworks.so`, so no NNAPI |
-| NFC | tag reading fixed on the Android 16 vendor | meta-webos-ports a387bc842 ("read NFC tags on the Pixel 6a"); the HIDL path of the Android 12 vendor has not run |
-| Torch | bridge configured | halium-torch-bridge; the LED was first seen lit by the lunejay port on Android 16 |
+| NFC | works per the owner (28 Dec 2026) | tag reading fixed on the Android 16 vendor in meta-webos-ports a387bc842; the HIDL path of the Android 12 vendor has not run |
+| Torch | works per the owner (28 Dec 2026) | halium-torch-bridge; the LED was first seen lit by the lunejay port on Android 16 |
 | Waydroid | works | two cameras through the camera APEX's provider; lock-screen PIN through the KeyMint bridge after the biomd fix (§ Waydroid) |
 | Locked bootloader | boots, yellow state (24 Dec) | LuneOS's own AVB key, rootfs in `super` (§ Locked bootloader); the image build is still scratch scripts |
-| Audio, sensors, GNSS | not recorded here | |
+| Audio, sensors, GNSS | works per the owner (28 Dec 2026) | |
+| Suspend | untested | |
 
 ## Platform facts
 
@@ -307,7 +309,7 @@ anything older, so going back to an older boot image means unlocking first.
 ## Open issues
 
 - The locked install is not a build target, and the rootfs is not verified (§ Locked bootloader).
-- Audio, sensors, GNSS and Bluetooth have no recorded result on the 6.1 kit.
+- Suspend is untested.
 - Why `android.hardware.usb.gadget-service.gs101` aborts in its constructor was not found
   out; it is stubbed, since LuneOS sets the gadget up on the host.
 - `modem_logging_control`'s exiting stub was tested live, not yet from a cold boot.
