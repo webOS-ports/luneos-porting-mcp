@@ -39,7 +39,7 @@ allocator v2 + a stable-C mapper; the A16 GSI's libui speaks gralloc5 natively a
 **libhybris delegates to libui since PR #509 (Jan 2023)** — the payoff of
 "android-headers track the GSI, not the vendor".
 
-**Rule:** every port runs the 16.0 GSI; the vendor's API level picks the VNDK snapshot
+**Rule:** every port runs the one shared GSI (Halium 17.0 since 21 Dec 2026, 16.0 before; architecture.md § Why Treble makes this possible); the vendor's API level picks the VNDK snapshot
 inside it (gsi-building.md § VNDK snapshot matrix), and the vendor manifest picks
 which HAL transport each subsystem needs — never infer either from the Android version the
 device runs. From A15, `ro.board.api_level` is a YYYYMM date; the SDK number is
@@ -78,7 +78,86 @@ missing (device-sunfish.md § Subsystem notes).
   Stop it from the vendor rc instead (found on goyavewifi; device-goyavewifi.md).
 - **The USB gadget HAL** finds no `/config/usb_gadget/g1`, because LuneOS owns the gadget
   host-side, and aborts in its constructor; stub it (found on sunfish, 124 SIGABRTs in ten
-  minutes; device-sunfish.md).
+  minutes; device-sunfish.md). The same abort on bluejay's Android 12 vendor
+  (`android.hardware.usb@1.3-service.gs101`, `UsbGadget::UsbGadget()+116`, "configfs setup
+  not done yet"): 37 aborts in 12 minutes, each also setting `sys.init.updatable_crashing`
+  and running `flags_health_check`. Search the vendor's `bin/hw` for that string to find the
+  binary on a new device.
+- **Before stubbing a crash-looping service, check `/data`.** On bluejay's round 7, EdgeTPU,
+  darwinn, gatekeeperd, installd, credstore, rild and the GPS daemons all crash-looped
+  because a corrupt userdata failed reads under `/data/vendor` and `/data/misc` (EBADMSG,
+  ENOTDIR in logcat); stubbing them would have hidden it, and the camera HAL needs EdgeTPU.
+  Grep dmesg for `EXT4-fs error` first (debugging.md § 1.12).
+- **A binary that cannot link is stubbed, not fixed.** The Pixel 9a's `vendor.modem_ml_svc_sit`
+  needs `libneuralnetworks.so` from the `com.android.neuralnetworks` APEX, which the Halium
+  system image lacks: `CANNOT LINK EXECUTABLE`, a restart every 5 s, and each exit sets
+  `sys.init.updatable_crashing=1`. Stubbed for tegu and tokay (meta-smartphone 3bce1b87f).
+- **Oneshot helpers that wait for a service you stopped** need the `exit` form. bluejay's init
+  runs `/vendor/bin/modem_logging_control` as six oneshots from property triggers; each waits
+  for `IOemService/dm0`, which only the stopped DM-daemon serves, and hwservicemanager asked
+  init for it about six times a second (8259 journal lines in 23 minutes). With the exiting
+  stub a helper is gone in 0.015 s (c2163d9f1).
+- **A bump of android-system for one machine takes a full `PR` step**, not a machine suffix:
+  meta-luneos appends `.6` after the machine suffix, so `r25.1.6` would sort below the
+  `r25.6` already on devices.
+
+### What start-android-hals.sh must not start
+
+The script starts the vendor services init left alone, the `disabled` ones included. Two
+kinds of those are disabled for a reason (found on bluejay and tegu, three core dumps per boot;
+meta-smartphone e54dc29db):
+
+- **Key chord services.** The Pixels' vendor rc has a `bugreport` service
+  (`/system/bin/dumpstate -d -p -z`) that init starts from volume down + volume up + power.
+  Started from the script it wrote a full bug report on every boot: a 2 to 4 MB zip left in
+  `/data` each time (19 on the bluejay, 12 on the tegu), and its `screencap` step segfaulted
+  for want of a SurfaceFlinger. The script now leaves out every service with a `keycodes`
+  line, whatever its name, and logs `not starting key chord service(s): bugreport`. On a
+  device that has run older images, delete the zips.
+- **Oneshots the vendor's own rc already ran.** `usb_accessory_utils` sets a read-only
+  property and exits 0; started a second time it cannot set it again and aborts. It is in
+  `SKIP_SERVICES`.
+
+### Properties the vendor's HALs wait for: prop.halium
+
+On an AIDL-only Android 17 vendor (tegu) whole chains of HALs sat in `wait_for_prop` on
+properties that nothing sets without the Android framework (meta-smartphone 8136df403):
+
+| Property | Who waits | What hangs behind it |
+|---|---|---|
+| `bpf.progs_loaded` | the health HAL | the audio and sensors HALs, which wait for health |
+| `ro.fstype.data` | Trusty's storage proxy | the fingerprint HAL, which waits for Trusty |
+
+halium-arm64 ships a static `prop.halium` with the first; the `35-prop-halium` pre-start hook
+writes `/run/lxc-android/prop.halium` (the static file plus the filesystem type of `/data`),
+and lxc-config binds it over the container's `/system/etc/prop.halium`. A device adaptation
+can still bind its own (the MediaTek `stp_dump` case, soc-mediatek.md § Userspace and vendor
+keys). `wait-for-android.sh` also runs `vdc checkpoint commitChanges` when Android has not
+committed vold's checkpoint itself, which nothing else does here.
+
+### Per-device properties and stops from deviceinfo
+
+- `deviceinfo_android_props` sets properties before the vendor's daemons read them. The
+  Tensor RIL reads `persist.radio.multisim.config=dsds` (each SIM on a modem of its own,
+  `/ril_0` and `/ril_1`) and `persist.vendor.ril.camp_on_earlier=1` when it starts. Android
+  sets the second in the product partition, which LuneOS does not ship; without it bluejay's
+  second modem sometimes came back on 2G after its radio was switched on again (6 ofono
+  restarts stuck at the third, 20 slot swaps at the second; with it 8 of 8 and 20 of 20).
+  **A property Android sets in `product` or `system_ext` is missing here**: read those
+  `build.prop` files from the factory image when a vendor daemon behaves differently.
+- `deviceinfo_android_stop_services` stops a service init keeps restarting (the USB gadget
+  HAL; bluejay's DM-daemon, whose UsbAgent aborts on `FD_SET: file descriptor -1 < 0`, 181
+  restarts in one session).
+- `deviceinfo_hybris_vendor_first` lists libraries libhybris takes from `/vendor` before
+  the GSI's. The Android 16 and 17 Tensor vendors' graphics (`libGLES_mali.so`,
+  `mapper.pixel.so`, the allocator; 52 ELF files on tegu) need `std::__1::__hash_memory`
+  and `BufferAllocator::~BufferAllocator`, which the Halium 16 GSI's `libc++.so` and
+  `libdmabufheap.so` lack; without `"libc++.so libdmabufheap.so"` the compositor cannot
+  start (generator `06-hybris-vendor-first`). Counted over every ELF in
+  `/vendor` of cp3a.261005.005 (the Pixel 9 and 9a build): 52 files need it under the Halium
+  16 GSI and **8 still do under the 17.0 one, for `libdmabufheap.so` only**, so the key stays.
+  An Android 16 vendor (tokay's bp3a) needed none of it. For a new vendor, simulate the load
+  GSI-first and vendor-first before the first boot.
 
 ### udev rules from the container's own ueventd files — the next derivation to adopt
 
@@ -122,6 +201,21 @@ its HIDL backend failing (`biomd: Failed to initialize HIDL fingerprint backend`
 HIDL-only daemon cannot use a HAL the vendor only publishes on AIDL, whatever the
 protocol preset. Found on athena with the LineageOS 22 vendor; the HAL lists and logs
 are in device-athena.md § Vendor and GSI.
+
+**No hwservicemanager at all.** The Pixel 9a's Android 17 vendor has no HIDL HAL left and
+nothing serves `/dev/hwbinder`. Any host daemon that opens a service manager there makes
+libgbinder ping once a second, and the kernel logs each one: about 18000
+`binder: transaction call to 0:0 failed` lines a day, half from dummy-netd and half from
+ofono-binder-plugin-ext-qti, which opened its cnd client on every phone, whichever extension
+was in use. Both now let go (meta-webos-ports e24beab23: dummy-netd drops `/dev/hwbinder`
+after 60 s; 5e0355806: the QTI extension connects only when it is the one used). A new host
+daemon with a HIDL client needs the same care.
+
+**`init: sys_prop: invalid command 2` in the kernel log** is libhybris, not a HAL: every
+process that loads it asked Android's init for `ro.build.version.sdk` with
+`PROP_MSG_GETPROP`, which Halium's init has not answered since halium-11.0 (335 lines in
+eight minutes on a Pixel 9a). libhybris patch 0007 reads the release from the property files
+first and leaves init alone from SDK 30 on (meta-smartphone fd04a07d6).
 
 ### Before blaming AIDL: is libgbinder even speaking the right protocol?
 
@@ -238,6 +332,46 @@ the call went to — a routing fix is far smaller than a new backend.
 `-2147483647` (`INT32_MIN+1`) is not a standard binder exception code
 (`EX_TRANSACTION_FAILED` is `-129`), which suggests a local library status
 rather than a remote reply - i.e. the call failed before reaching a remote.
+
+### KeyMint shared secret: `fake_crypt`, and the AIDL case
+
+Android's keystore performs an HMAC key agreement between the keymaster/KeyMint
+instances at boot; the TEE uses the agreed key to sign auth tokens. Without it a
+fingerprint TA refuses to mint them. sargo's FPC HAL then dies with
+`KEYMASTER_GET_AUTH_TOKEN_KEY returned status=-24`.
+Halium has no keystore in the container. **`fake_crypt`** (in the GSI, started by
+`fake_crypt.rc`, also run by droidian-fpd's `fpd-hal-setup.sh`) does the agreement
+instead, but only over **Keymaster 4 HIDL**. On a KeyMint-only vendor it finds
+nothing and exits 1 (`no keymaster 4.x instances found`); init logs `Service
+'fake_crypt' ... exited with status 1`.
+
+The AIDL form is `android.hardware.security.sharedsecret.ISharedSecret/<instance>` on
+`/dev/binder`. It is small enough to drive from libgbinder, measured on the BraX3
+(Trustonic KeyMint 2.0):
+
+- transaction 1 `getSharedSecretParameters()`: the reply is the status (`0`), then the
+  parcelable as written: non-null marker, size, `byte[] seed`, `byte[32] nonce` (48
+  bytes with an empty seed);
+- transaction 2 `computeSharedSecret(in SharedSecretParameters[])`: `int32` count, then
+  every instance's reply bytes verbatim; it returns `byte[] sharingCheck` (32 bytes).
+
+Every instance gets every instance's parameters. On the BraX3 the agreement completed
+but did **not** make Gatekeeper enrolment work, so it is necessary at most, not
+sufficient there (device-brax3.md § Fingerprint).
+
+**Who runs it now: biomd, at startup.** The standalone `halium-sharedsecret` unit (19 Dec
+2026) was dropped again on 26 Dec when biomd (FuriLabs) took the agreement over
+(`keystore_secret_agree()`). Upstream biomd runs it lazily, only when a fingerprint
+operation needs an auth token, and the host passcode never reaches it (LunaAuthManager
+checks the PIN with its own hash). So after a reboot the TEE's KeyMint stayed not-ready until
+someone used the fingerprint reader, and Waydroid's auth-bound keys failed with
+`HARDWARE_NOT_YET_AVAILABLE` (keystore2 code -85): `cmd lock_settings set-pin` worked,
+`verify --old` did not. The recipe carries a patch that agrees once at startup and retries
+every 2 s while no HAL answers (meta-webos-ports 1a6b180d1, submitted as FuriLabs/biomd#7).
+Validated by cold reboot on tegu (AIDL TEE + StrongBox, `KeyMint shared secret agreed by 2
+participant(s)`) and bluejay (Trustonic); on tissot (HIDL, QSEE) it is a silent no-op. The
+retry path itself has not been seen to run. luneos-keymint-bridge deliberately does not
+bridge `ISharedSecret` into Waydroid: a renegotiation from the container would break the host.
 
 ## Vendor kernel modules
 

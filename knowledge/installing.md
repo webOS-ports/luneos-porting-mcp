@@ -66,6 +66,19 @@ sidesteps the resize path, since the format sizes the filesystem to the partitio
 kits from current bitbake images: the bitbake initramfs carries every fix the
 flashed-userdata install relies on.
 
+**The bitbake-built kit** is `MACHINE=<device> bitbake luneos-dev-fastboot-package`
+(meta-webos-ports `luneos-fastboot-package.inc`): a zip with `boot.img`,
+`boot-debug.img`, `vbmeta.img`, `userdata.img` (a `luneos-dev-image` built for that
+machine, plus the pinned GSI as `android-rootfs.img`) and a generated `flash.sh`. Boot
+partitions come from `FASTBOOT_BOOT_PARTITIONS` (`boot` = current slot only, for
+devices that keep Android on the other slot). **On an A13-launch device the kit must
+carry `init_boot` too**: `FASTBOOT_INIT_BOOT_IMAGE`, defaulted by meta-android's
+`meta-android-halium.inc` when `ANDROID_BOOTIMG_INIT_BOOT = "1"`, adds
+`init_boot.img` and flashes `init_<partition>` next to every boot partition. Before
+that existed the kit wrote `boot` alone, which on such a device leaves the stock
+`init_boot`, so our kernel starts Android's generic ramdisk (found preparing brax3;
+device-brax3.md § Yocto).
+
 ## Flash steps per layout class
 
 The classes are defined in boot-images.md.
@@ -107,6 +120,45 @@ lk2nd sits in the first 512 KiB of `boot`; never dd a boot image over it. Rules 
 
 A recovery zip like hammerhead's and tenderloin's, `adb sideload`ed from the LineageOS recovery or TWRP onto a formatted `/data` (goyavewifi, vince). Its updater script checks neither the mount nor the copy: after a failed unpack it still flashes `boot` and reports success (found on vince; device-vince.md). Verify the rootfs on `/data` before rebooting.
 
+### Signed recovery package (`luneos-dev-recovery-package`)
+
+For a device that keeps a stock LineageOS-based **user-build** recovery with A/B slots
+and an encrypted f2fs `/data` (BraX3 on iodéOS: device-brax3.md § Recovery). The
+`luneos-dev-package` zip cannot work there: a 32-bit edify updater, `/sbin/mount`, a
+tarball unpacked into `/data`, one fixed boot partition. This package holds the fastboot
+kit's images and a shell `update-binary` that writes them to the active slot.
+
+```sh
+fastboot flashing unlock                      # once; wipes the device
+fastboot flash init_boot_<slot> init_boot.img # first install only, see below
+# Volume Up + Power, Apply update, Apply from ADB
+adb sideload luneos-dev-recovery-package-<machine>-*.zip
+```
+
+What it took, each learned on the phone or from the LineageOS 23.2 source:
+
+- **A user-build recovery has no "Install anyway?".** `ask_to_continue_unverified` returns
+  false when `ro.build.type` is `user`, although the string is in the binary. An unsigned
+  zip stops at `footer is wrong` / `error: 21`.
+- **The trust list lives in the vendor ramdisk, and our ramdisk is unpacked after it.**
+  The machine's `initramfs-scripts-halium` ships `system/etc/security/otacerts.zip` with
+  the vendor's certificates plus `luneos-recovery.x509.pem`. That is why a first install
+  flashes `init_boot` from fastboot before sideloading. Whether the stock kernel boots
+  recovery with our `init_boot` when `boot` is still stock is **untested**: the BraX3 had
+  LuneOS's `boot` already.
+- **The signature** is `signapk -w`'s whole-file format; `sign-recovery-zip.py` makes it with
+  openssl. The key is `RECOVERY_PACKAGE_SIGNING_KEY` (luneos-secrets, RSA-4096).
+- **Non-A/B zips are allowed on A/B devices** by LineageOS (`ab_device_supports_nonab = true`).
+- **`ziptool`'s `unzip -p` unpacks an entry into memory before writing any of it.** A 4.9 GB
+  entry failed; userdata is stored in 256 MiB pieces.
+- **Recovery's `sh` is mksh**, whose integers can be 32-bit: compare partition sizes with
+  `sort -n`, not `[ -le ]`.
+- The installer reads back every partition against `SHA256SUMS`, and writes the boot
+  images last.
+
+In recovery the BraX3 has a different adb serial than under LuneOS. If `adb devices` shows
+nothing, another adb server on the host may own it (`adb -P <port> devices`).
+
 ### Samsung Download mode (Odin, TWRP)
 
 Samsung's lk speaks Odin only. What worked (found on SM-T220; see device-sm-t220.md):
@@ -138,6 +190,22 @@ image pairs with a specific stock vendor build (kernel modules, cmdline, vendor 
 match the factory image you analysed to what is on the device, and redo the analysis if the
 device is on a newer build. Device specifics: device-bluejay.md § Install,
 device-panther.md § Install.
+
+A Pixel can also boot LuneOS with the bootloader **locked** to LuneOS's own key
+(`avb_custom_key`), with the rootfs in `super` instead of userdata: boot-images.md § Signing
+with our own AVB key, and device-bluejay.md § Locked bootloader for the install order. While
+locked, never erase or replace `avb_custom_key`, and never flash a boot image with a lower
+rollback index than the one last booted.
+
+### Old factory images
+
+Google drops older builds from its factory page and `dl.google.com` then answers 404, but the
+Wayback Machine archived many of the zips. Find them with the CDX API,
+`https://web.archive.org/cdx/search/cdx?url=dl.google.com/dl/android/aosp/<device>-<build>&matchType=prefix`,
+and fetch `https://web.archive.org/web/<timestamp>id_/<original url>`. Verify the download:
+the 8 hex characters in Google's file name are the start of the zip's SHA-256, and vbmeta's
+public key should match a factory image from Google directly. Used for bluejay SD2A (Dec 2026)
+when a tester could not leave Android 12.
 
 ## Installer design (luneos-installer)
 

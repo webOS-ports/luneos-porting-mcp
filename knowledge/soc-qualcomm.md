@@ -22,7 +22,7 @@ what is Qualcomm-only.
   invariant.
 - **What ABL does with the header cmdline**: Pixel ABL (SDM670, SM7150) drops unrecognised
   arguments, so an `enable_adb` in the header never arrives and the debug image is a kernel
-  rebuild with `LUNEOS_ENABLE_ADB=1` in `CONFIG_CMDLINE` (sargo, sunfish; fajita builds its
+  rebuild with `KERNEL_DEBUG_BOOT_TO_ADB = "1"` (`enable_adb` in `CONFIG_CMDLINE`) (sargo, sunfish; fajita builds its
   debug image the same way). The per-bootloader table is in kernel-config.md § The kernel
   command line; the open question about bluejay is in boot-images.md § Debug images.
 - **AVB on an unlocked ABL reports without enforcing** (sargo flashes no vbmeta:

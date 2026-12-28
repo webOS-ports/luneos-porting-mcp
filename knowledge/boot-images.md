@@ -146,6 +146,38 @@ The opposite case exists too: check whether the community ROM that already boots
 device ships or writes a vbmeta at all. If it does not, and its boot image carries no
 AVB footer, there is nothing to disable. (Found on athena; see device-athena.md.)
 
+### Signing with our own AVB key
+
+A bootloader that takes a user-set root of trust can boot LuneOS **locked**, in the yellow
+state, as GrapheneOS does on Pixels (`fastboot flash avb_custom_key`). The build side
+(meta-smartphone 6787c131b, c57e25a58):
+
+- `halium/avb.py` signs: `add_hash_footer()` writes a signed footer (flags 0, a rollback
+  index, optional properties), `make_vbmeta()` a signed top-level or chained vbmeta, and
+  `read_vbmeta()`/`parse_vbmeta()` read a stock one back. The RSA operation is the
+  `openssl` command's, as in avbtool. Without a key the footer is unchanged, byte for byte.
+- The algorithm follows the key's modulus: **RSA-4096** (`SHA256_RSA4096`, algorithm 2) for
+  a bootloader that takes the key as `avb_custom_key` (Pixels), **RSA-2048**
+  (`SHA256_RSA2048`, 1) for one that keeps a 2048-bit root of trust (an MTK lk with a
+  256-byte modulus slot). Both are byte-identical to avbtool 1.3.0's output.
+- `gki_bootimg.bbclass` signs the boot images when `AVB_SIGNING_KEY` (luneos-secrets) is set
+  and the machine gives `GKI_BOOTIMG_AVB_PARTITION_SIZE`, and deploys
+  `avb-pkmd-${MACHINE}.bin` for `avb_custom_key`. The rollback index defaults to the build
+  date, as Google uses the patch date. bluejay sets 67108864, the size in the footers of
+  Google's own boot images.
+- `scripts/luneos-avb-vbmeta.py` re-signs a stock build's `vbmeta`, `vbmeta_system` and
+  `vbmeta_vendor`: the stock hash, hashtree and property descriptors unchanged, every chain
+  pointed at our key, a rollback index no lower than the stock build's. Check the result with
+  `avbtool verify_image --follow_chain_partitions`; it must fail with Google's boot image, a
+  changed `vendor_boot` or another key.
+
+Two things a locked phone adds. **Locking wipes userdata**, which is where the rootfs
+normally lives, so the rootfs has to move somewhere the wipe does not reach and the wiped
+userdata has to be recreated on the next boot. And **rollback indexes become one-way**: once
+the phone has booted an image it refuses anything older while locked. The one device this
+runs on, with its partition layout and what is still made by scratch scripts:
+device-bluejay.md § Locked bootloader.
+
 ### The `skip_initramfs` trap
 
 Many Android 8–10 vendor kernels honour `skip_initramfs` and bypass the packed ramdisk
@@ -158,6 +190,8 @@ added the option.
 The LuneOS initramfs reads the flag too: its `init.sh` boots Android recovery when
 `/proc/cmdline` lacks `skip_initramfs` **and** `/recovery/init` exists, so a ramdisk that
 carries an Android recovery boots into it on a bootloader that does not pass the flag.
+That is the Android 9 convention only; GKI devices signal recovery differently
+(§ Recovery on a GKI device).
 
 ---
 
@@ -201,6 +235,73 @@ of gzip is the escape hatch if the ramdisk grows, but it must be **legacy** lz4 
 the vendor ramdisk's compression (debugging.md § 1.10 Ramdisk compression must match). The debug image is self-contained
 (kernel + ramdisk + `enable_adb`), so it works regardless of what the bootloader does
 with `init_boot` during `fastboot boot`.
+
+---
+
+## Recovery on a GKI device (classes 2 and 3)
+
+There is no recovery partition. Stock Android moves recovery's resources into the
+vendor ramdisk (`BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT`): `/system/bin/recovery`,
+`init.recovery.<hw>.rc`, `res/`, minadbd, fastbootd and the recovery HALs. On the
+BraX3 they sit in vendor_boot's single PLATFORM fragment, so they are in the merged
+ramdisk on **every** boot, normal or not. On a device whose vendor_boot has a separate
+RECOVERY-type fragment, the bootloader loads that fragment only for a recovery boot.
+
+Android's first-stage init, in the generic ramdisk, makes the choice:
+
+- **Normal boot:** the bootloader passes `androidboot.force_normal_boot=1`, in
+  `/proc/bootconfig` from Android 12 (`androidboot.force_normal_boot = "1"`), on the
+  cmdline on Android 10 and 11. Init switches to `first_stage_ramdisk` and boots
+  Android.
+- **Recovery boot** (key combination, or a reboot to recovery that the bootloader
+  honours): the flag is absent. With `/system/bin/recovery` present, init stays in the
+  ramdisk and starts recovery.
+
+Our initramfs replaces the generic ramdisk, and with it that init. Before the fix
+every recovery boot came up as LuneOS: the vendor's recovery was still in the ramdisk,
+but nothing started it. `init.sh` now makes the same decision right after mounting
+`/proc` (meta-android `initramfs-scripts-halium`, `android_recovery_requested`):
+recovery when the vendor's `/system/bin/recovery` and `/system/bin/init` are present,
+`skip_initramfs` is not set, and `force_normal_boot=1` is in neither bootconfig nor the
+cmdline. It then execs the vendor's `/system/bin/init`, which also runs as first stage.
+
+**Ours replaces vendor ramdisk entries, so put them back before the exec.** Later cpio
+entries win, so our top-level entries replace the vendor's:
+
+| Entry | Vendor ramdisk | Ours | Effect on recovery if left |
+|---|---|---|---|
+| `/etc` | → `/system/etc` | directory | no `recovery.fstab`, no `cgroups.json`; `ueventd` cannot get a process group, init reboots after its 4th try (black screen, reboot ~20 s) |
+| `/bin` | → `/system/bin` | → `usr/bin` | recovery's commands resolve to busybox |
+| `system/bin/modprobe` | → `toolbox` | `pkvm-modprobe` | ours is for the kernel's pKVM early modules, before `/init` |
+| `/init` | → `/system/bin/init` | our script | harmless: nothing in recovery runs `/init` by path |
+
+`init.sh` relinks `/etc`, `/bin` and `modprobe` and creates `/second_stage_resources`,
+`/debug_ramdisk` and `/metadata`, which first-stage init mounts over.
+
+**Why it cannot misfire on a normal boot:**
+
+- Where the vendor ramdisk carries recovery, stock Android relies on the same flag, so
+  the bootloader must set it on every normal boot.
+- A non-GKI device has no vendor ramdisk: ours is the whole ramdisk, and it ships no
+  `/system/bin/recovery`.
+- An Android 11 device keeps recovery in boot's own ramdisk, which ours replaced, so
+  it has no `/system/bin/recovery` either.
+- A kernel without `CONFIG_BOOT_CONFIG` (bootconfig arrived in 5.10; bramble's 4.19
+  has none) would hide a flag passed in bootconfig. So the check also requires the
+  bootloader's `androidboot.*` values to be visible at all, in bootconfig or on the
+  cmdline. If none are, it boots LuneOS as before.
+
+**Testing it:**
+
+- Enter recovery with the key combination first. A reboot to recovery from LuneOS
+  depends on the bootloader honouring the kernel's reboot reason or `boot-recovery` in
+  `misc`, and the BraX3's lk honours neither (device-brax3.md § Recovery).
+- If recovery dies, its kernel log survives in pstore. Mount it with
+  `mount -t pstore pstore /sys/fs/pstore` and read `console-ramoops-0`. The line
+  `initrd: no androidboot.force_normal_boot, starting the vendor's recovery` marks the
+  hand-over.
+- Never offer **Factory reset** in recovery to a user: LuneOS's root filesystem lives on
+  userdata.
 
 ---
 
@@ -264,6 +365,28 @@ it under busybox awk against both devices' real
 modules.dep/modules.load/modules.softdep — identical to the independent Python
 resolver, 203/204 modules, 0 violations.
 
+**Dec 2026 — four more, from the panther and bluejay A12 kits** (all in
+`initramfs-scripts-halium`, meta-smartphone):
+
+- **`panic()` loaded modules raw.** `panic()` first calls `load_usb_prereq_modules()`, which
+  walked `modules.load` in file order with no options until a UDC appeared. On panther
+  `ufs-pixel-fips140.ko` (line 98) precedes `dwc3-exynos-usb.ko` (line 100), so every debug
+  boot hit the v3 FMP panic again; a debug init_boot looped while the release one booted.
+  Now `load_kernel_modules()` is used whenever there is a `modules.dep` (98361c76f).
+- **The debug shell did not hold.** With no console, `/bin/sh` reads EOF and returns, and
+  the boot went on. Debug-shell builds now hold unconditionally (186d38289). Do not reach
+  for `initrd_log_fail` on an init_boot device: its failure dump goes to `init_boot_a`,
+  which on panther is the live init_boot.
+- **pkvm-modprobe fork storm.** 6.1 GKI sets `CONFIG_MODPROBE_PATH="/system/bin/modprobe"`,
+  so the kernel runs our shim for every `request_module()`, mostly aliases (`fs-ext4`,
+  `net-pf-10`, `crypto-*`). The shim walked all of `modules.dep` for each, ~600 forks a
+  call; probes outlasted the deferred-probe timeout and `exynos_mct` panicked without its
+  tick clock. It now exits unless the name, `-`/`_`-normalised, appears in `modules.dep`
+  (b5e5524be; found by the bluejay A16 port). 5.10 has no `MODPROBE_PATH`.
+- **The resize check ran every boot** because `dumpe2fs` was missing from the ramdisk;
+  `e2fsprogs-dumpe2fs` and `-tune2fs` are now in its RDEPENDS (433d3bede, with the
+  journal-less fsck: debugging.md § 1.12).
+
 ### The userdata-resize-on-UFS bug
 
 `resize_userdata_if_needed()` in `halium-boot.sh` computed the partition size
@@ -282,12 +405,36 @@ Same image + cmdline `enable_adb` → init panics into the initramfs debug shell
 the bootloader keeps the header cmdline, the debug image carries `enable_adb` there
 (`ANDROID_BOOTIMG_DEBUG_CMDLINE`, `gki_bootimg.bbclass`); where it drops or mangles it
 (kernel-config.md § The kernel command line), the debug image is a kernel rebuilt with
-`enable_adb` in `CONFIG_CMDLINE` (`LUNEOS_ENABLE_ADB=1`: sargo, sunfish, radon).
+`enable_adb` in `CONFIG_CMDLINE` (`KERNEL_DEBUG_BOOT_TO_ADB = "1"` in `conf/local.conf`: sargo, sunfish, radon).
+The switch was called `LUNEOS_ENABLE_ADB` until meta-smartphone c2bab7894 (24 Dec 2026); the old
+name has no alias, so a `local.conf` or test kit that still sets it builds a normal kernel
+without saying so. Twelve kernel recipes read it, each defining it right after its `require` lines.
 **Unresolved:** bluejay's file says the Pixel bootloader drops unrecognised header
 arguments, yet the bluejay/panther debug images rely on header `enable_adb`; whether that
 works under `fastboot boot` on Tensor is not recorded. On Pixels,
 `fastboot boot boot-<dev>-luneos-debug.img` runs it without flashing — that is
 the push/rescue channel. Using the shell it drops into: debugging.md § The debug boot image.
+
+**The shell has to be built in.** Since meta-smartphone 20c6d7f07 (12 Nov 2026) the
+root shells (telnetd, the ACM getty, adbd, `/bin/sh` on a failed boot) exist only in an
+initramfs built with `INITRAMFS_DEBUG_SHELL = "1"` (weak default `"0"` in meta-android's
+`layer.conf`; a `KERNEL_DEBUG_BOOT_TO_ADB = "1"` kernel turns it on, in meta-android and meta-mainline). In a release build
+`enable_adb` only logs `initrd: enable_adb ignored, no debug shell in this build
+(INITRAMFS_DEBUG_SHELL)` and the boot continues, so a kit's `-debug` image cut from a
+release build boots exactly like the release image. Check `initramfs_debug_shell` in the
+ramdisk's `/distro.conf` before shipping one.
+
+**adbd in the initramfs.** android-tools 35.0.2 has no adbd in its main package (it is in
+`android-tools-adbd`), and the rootfs adbd asks org.webosports.service.devmode about
+every host, which the initramfs does not run: until 16 Nov 2026 the debug shell started
+an adbd that was not there, and only telnet worked. Now a debug-shell build installs
+`android-tools-adbd-initramfs` (meta-webos-ports 9f12e3d39): a second adbd built with
+`LUNEOS_ADBD_ANY_KEY`, so any host gets in, installed as `/usr/bin/adbd-initramfs` and
+never in a release feed; `panic()` starts it if present (meta-smartphone 8771b3ac6). It
+adds 5.2 MB to the compressed ramdisk on aarch64 and 4.5 MB on armv7, so
+`ANDROID_INITRAMFS_DEBUG_ADBD` turns it off where it does not fit: by default on every
+`init_boot` machine (8 MiB; class 3), and in the a3-2015, a3-2015-halium and sm-t520
+machine files. Those keep telnet on 192.168.2.15.
 
 - MediaTek lk often does not implement `fastboot boot`; there the debug image has to be
   flashed (mp01), and devices with no fastboot at all take it through their flash tool.

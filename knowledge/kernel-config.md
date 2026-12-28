@@ -33,9 +33,10 @@ NF_LOG_IPV4/6 and DUMMY, checker quirks listed in tools.md).
   `/sys/kernel/uevent_helper`, which stock GKI does not provide; without it late
   hotplug events are lost (the initial `mdev -s` covers the normal path, but add
   it if by-partlabel links come up empty). Behavioural and KMI-safe.
-- `# CONFIG_MODULE_SIG_PROTECT is not set` on a rebuilt GKI, or the stock vendor
-  modules never load although every CRC matches (kmi-crc-matching.md § A failure
-  class invisible to CRC checks)
+- `# CONFIG_MODULE_SIG_PROTECT is not set` on a rebuilt android14-6.1 GKI, or the
+  stock vendor modules never load although every CRC matches. Per tree, not
+  universal: on mgk android13-5.15 (brax3) its lists are empty and it stays `=y`
+  (kmi-crc-matching.md § A failure class invisible to CRC checks)
 - Also off in stock: `USER_NS`, `PID_NS`, `AUTOFS_FS`, `SQUASHFS`, `CHECKPOINT_RESTORE`
 
 **Not required:** `SYSVIPC` (and with it `IPC_NS`). LuneOS does not use SysV IPC;
@@ -108,6 +109,8 @@ Measured so far:
 | ACK `android14-6.1` (bluejay, panther) | `FANOTIFY`, `NET_L3_MASTER_DEV` | cumulative bisect: 3145 → 0 drift, 203/203 → 2/203 failing (the 2 were ACK-pin skew; kernel-build.md § Vendor-hook modules) |
 | sunfish 4.14 (LineageOS tree) | `FANOTIFY`, `CGROUP_DEVICE` | per-option measurement below |
 | MediaTek mgk `android12-5.10` (Q25) | `USER_NS` kept off (not measured on its own) | device-q25.md |
+| ACK `android12-5.10` (bluejay, Android 12 SD2A) | `NETFILTER_NETLINK_ACCT` (+ `NETFILTER_XT_MATCH_NFACCT`, which needs it) | the 6.1 fragment as-is: 2579 of 13994 exported CRCs drift; without the two, 0. On 5.10 the option adds `nfnl_acct_list` to `struct net`; 6.1 moved it to per-net storage. The 6.1 poisoners were not re-measured here (device-bluejay.md § Android 12 vendor) |
+| ACK `android15-6.6` (lagos) | none in bluejay's delta (`FANOTIFY`, `NET_L3_MASTER_DEV` not tried) | 0 exported CRCs differ from the stock-config build; device-lagos.md |
 
 Within a KMI it transfers: panther confirmed bluejay's fragment unchanged
 (204/204 modules, 0 mismatches). Whether `CGROUP_DEVICE` shows up depends on
@@ -410,7 +413,8 @@ Tier A kernel; the rest are behavioral.
   CONFIG_USB_CONFIGFS_RNDIS" (Droidian docs). Measured device split: stock GKI
   6.1 (bluejay/panther) has RNDIS **off** but `CONFIG_USB_CONFIGFS_ECM=y`;
   mindphone's 4.14 has RNDIS **on** and ECM off; athena's 4.19 defconfig has
-  RNDIS on. The LuneOS initramfs debug network tries both gadget functions, so
+  RNDIS on. The LuneOS initramfs debug network falls back from RNDIS to ECM (since
+  meta-smartphone cbdf76724; before it, it did not, whatever this said), so
   neither needs adding to a fragment just for telnet — but a host talking to
   an ECM gadget must be Linux/macOS (no native Windows driver).
 - **Binder device models differ**: Droidian's baseline wants

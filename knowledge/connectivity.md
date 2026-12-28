@@ -61,6 +61,46 @@ Establish **where** the loss is before touching the port. Consumer routers accel
 
 Read `ss -ti` on the *sending* side: `bytes_acked:1` with climbing `bytes_retrans` means the receiver never got the data. Use a plain socket listener, not sshd.
 
+### Per-network MAC: scans work, association is rejected
+
+LuneOS's connman (`WiFiMACRandomization`, patch `0008-wifi`) joins each
+network with its own address. wpa_supplicant brings wlan0 down, sets the
+address through nl80211 and brings it back up. connmand checks once that the
+driver accepts a new address (`__connman_wifi_mac_probe`). That check only
+proves the **netdev** took the address; the firmware may not have.
+
+**Legacy Qualcomm prima (`drivers/staging/prima`, 3.x kernels):**
+`hdd_set_mac_address()` copies the address into `dev->dev_addr` and
+`macAddressCurrent` only. The firmware knows the station by the address its
+SME session was opened with, and the code that would update it is behind
+`HDD_SESSIONIZE`, which is never defined. On mako-halium:
+
+```
+wlan0: Using random MAC address 2a:2f:18:91:0e:9f
+wlan0: Trying to associate with SSID '...'
+wlan0: CTRL-EVENT-ASSOC-REJECT bssid=... status_code=1
+```
+
+The interface reports the random address, scanning keeps working, and every
+association is rejected. With the hardware address the same network joins at
+once.
+
+**The fix belongs in the driver, not in connman.** On the station interface,
+while it is down and not associated, close the SME session and reopen it with
+the new address. prima's deep-sleep resume path already reopens the session
+from `macAddressCurrent`. Branch `herrie/mako-3.4-prima-mac` (linux-shr) does
+this, and it was verified on mako-halium: it joined as `2a:2f:18:91:0e:9f`,
+the same per-network address on every join. Turning the option off per
+machine (meta-webos-ports `8273b9645`) is only the stopgap until the kernel
+carries the fix. flo's and a3-2015's prima `hdd_set_mac_address()` does not
+reopen the session either (checked on their linux-shr branches, 2026-11-11),
+so they need the same patch.
+
+**Check a new driver** before trusting connman's probe: set a random address
+with wlan0 down, bring it up, join a network, and look for `ASSOC-REJECT` or
+a failing 4-way handshake in wpa_supplicant's log. The probe alone cannot
+tell.
+
 ## Bluetooth
 
 LuneOS reaches the controller through **bluebinder**, which proxies the vendor BT HAL into a
@@ -141,10 +181,46 @@ but these are the key names the generator must emit. The generator is `40-ofono-
 tissot's and mido's hand-written `ofono-conf/*` files are older than it — do not copy them to a
 new port (found on vince; device-vince.md).
 
+### AIDL radio HALs
+
+A vendor from Android 14 on may ship the radio HAL as **AIDL only**: the BraX3's
+MediaTek vendor registers `android.hardware.radio.modem.IRadioModem/slotN` (and
+`.sim`, `.network`, `.data`, ...) on `/dev/binder`, and on `/dev/hwbinder` nothing
+but `ISap`. A HIDL-only derivation then finds no slots, keeps the shipped config,
+and ofono creates **no modem at all**. ofono-binder-plugin itself handles AIDL; it
+needs three things the HIDL defaults do not give:
+
+```ini
+[Settings]
+InterfaceType = aidl
+Device = /dev/binder          # the default is /dev/hwbinder
+ExpectSlots = slot1,slot2     # every slot, not just the first
+```
+
+- **`ExpectSlots` must list every slot.** The plugin's own slot discovery only
+  matches the HIDL `android.hardware.radio@x::IRadio/slotN` names, so on AIDL it
+  creates no slot that `ExpectSlots` does not name: the second SIM gets no modem.
+- **No `radioInterface`**: that key is a HIDL version; the AIDL interfaces carry
+  their own.
+- `40-ofono-binder` polls `binder-list -d /dev/binder` for
+  `android.hardware.radio.modem.IRadioModem/slotN` beside the `lshal` HIDL poll and
+  writes the above when that is what registered; `deviceinfo_binder_interface_type`
+  (`hidl`/`aidl`) states it outright. `ofono-binder-wait.sh` waits for the AIDL names
+  on `Device=` when `binder.conf` says `InterfaceType = aidl`. Before this it gave up
+  after its full 30 s on every start (meta-webos-ports `2b0e9eb70`, 11 Nov 2026).
+- A 5G modem wants `nr` in `deviceinfo_binder_technologies`, since the generator's
+  default leaves it out. On MediaTek, `ro.vendor.mtk_ps1_rat` starting with `N`
+  says the modem has NR.
+
+Measured on the BraX3: both modems Powered and Online. ofono logs `Power request
+failed: OPERATION_NOT_ALLOWED` once at start, and the modems power up regardless.
+SIM behaviour is not yet tested (device-brax3.md § First LuneOS boot).
+
 ### Modem failures on the Android side
 
 - **Pick the right fstab.** `mount-android.sh` once took `fstab.enableswap` because it glob-sorts before `fstab.mt6739`, so the MTK NV partitions (`nvcfg`/`nvdata`/`protect1`/`protect2` — calibration + IMEI) never mounted: `md1.status = "exception"`, RIL daemon stopped. Fix: prefer `fstab.$(getprop ro.hardware)`, skip `*.enableswap`. Generic to any multi-fstab device (found on mindphone, where dual-SIM then came up; see device-mindphone.md). Read *every* fstab the vendor ships — some split them by purpose.
 - MTK exposes NV partitions under `/dev/disk/by-partlabel` only (no by-name) — `find_partition_path` must cover that.
+- **Samsung LSI modems need the host's network namespace.** On Google Tensor (bluejay) the vendor ships `rild_exynos` and `cbd`, not `libsec-ril.so`. `rild_exynos` looks up `rmnet0`… in `RilApplication::InitInstance`; in the container's own namespace there is none, so it logs `RIL RESET by RilApplication Init Fail` every 2 s and ofono never sees a modem. The Goodix fingerprint HAL fails the same way (netlink protocol 25 exists only in the host's namespace). `mount-android.sh` keeps `net` in `lxc.namespace.keep` when the vendor has `libsec-ril.so`, `bin/hw/rild_exynos` or `bin/cbd`; `LUNEOS_LXC_KEEP_NET=0` turns it off (meta-smartphone 888fa02b4; found by the bluejay A16 port, achunt2143/lunejay fix 02).
 - Qualcomm variant (SFOS hadk-faq): the RIL stack needs Android's exact `/dev/block/bootdevice/by-name/` structure. Symptom: SIM never detected, sometimes a bootloop. `ls -lR /dev/block` on Android and replicate it with udev rules.
 
 ## NFC

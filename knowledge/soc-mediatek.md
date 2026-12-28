@@ -16,8 +16,8 @@ this file holds what is MediaTek-only.
   presents its preloader on every cycle, which mtkclient catches. Fastboot entry varies
   per device (titanpocket: Volume Up while plugging in; mp01: Volume Up + Power;
   mindphone: Volume Down + Power or `adb reboot bootloader`).
-- **Many lk builds have no `fastboot boot`** (q25, mp01, mindphone, titanpocket; brax3
-  unmeasured). The debug image is then flashed, not RAM-booted, and the rootfs goes in as
+- **Many lk builds have no `fastboot boot`** (q25, mp01, mindphone, titanpocket,
+  brax3). The debug image is then flashed, not RAM-booted, and the rootfs goes in as
   a prefilled `userdata` image (boot-images.md § Debug images).
 - **A locked lk does not say it is locked**: it refuses critical partitions one by one with
   `FAILED (remote: 'No support by lock control')`. Check the lock state before flashing.
@@ -30,7 +30,7 @@ this file holds what is MediaTek-only.
   (boot-images.md § Class 1 — legacy header v2).
 - **What lk does with the header cmdline is per SoC**: the MT6789 lk drops the first 20
   characters (q25, mp01 pad the front with 20 `?`); MT6877 and MT6771 pass it through
-  (radon, titanpocket); MT6835 is unmeasured (brax3 pads defensively). The table is in
+  (radon, titanpocket); MT6835 and MT6768 are unmeasured (brax3 and lagos pad defensively). The table is in
   kernel-config.md § The kernel command line. lk prints the cmdline it hands the kernel,
   so expdb confirms what arrived.
 - **`os_version`**: mp01 (2099-12) and radon reproduce the stock value and never write a
@@ -59,6 +59,16 @@ this file holds what is MediaTek-only.
   and `--set-active` does not clear it (mp01). q25 and mp01 keep Android on slot A and put
   LuneOS on slot B; the general slot policy is in installing.md § Flash steps per layout
   class.
+- **lk may not know `init_boot` by its bare name** (brax3, MT6835): `fastboot flash
+  init_boot` fails with "partition does not exist", while `init_boot_a`/`init_boot_b`
+  work. The fastboot kit's `flash.sh` writes `init_boot_$SLOT` after reading
+  `current-slot`.
+- **Do not unlock right after a virtual A/B OTA.** The unlock wipes `/metadata`, which
+  holds the snapshot state of an update not yet merged, and the updated slot never
+  boots again (brax3: kernel panic, `BOOT_REASON 4` in expdb, `boot-recovery` in
+  `misc`, stock images looping too). Boot the updated slot once more first. If it has
+  happened, a full fastboot restore of the vendor package to the *other* slot, with
+  `misc` zeroed, recovers it (device-brax3.md § What happened on the first unit).
 - **No by-name links**: MediaTek exposes partitions under `/dev/disk/by-partlabel` only
   (`ANDROID_BOARD_BOOTIMAGE_PARTITION = "/dev/disk/by-partlabel/boot_a"` on radon), and
   `find_partition_path` must cover that (debugging.md § Stage 4 — Subsystems).
@@ -87,6 +97,9 @@ device-radon.md):
   (§ Debugging a mute device); save a baseline from a healthy phone first.
 - When no factory image is published, back up `boot_a`/`boot_b` before flashing; that
   is the only cheap way back.
+- **mtkclient may need the vendor's own DA**: on brax3 only `--stock --loader
+  DA_BR.bin` (the DA from Brax's SP Flash zip) worked; without `--stock` the patched
+  DA extensions fail.
 
 ## Debugging a mute device
 
@@ -148,6 +161,12 @@ This is MediaTek-specific in practice: on the Qualcomm and Tensor ports the watc
   make an ACK build usable: on MT6789 an ACK kernel failed 344 of 344 stock modules,
   `module_layout` included, and q25/mp01/brax3 build the device's own mgk tree
   (kernel-build.md § Step 1: Check that the stock kernel really is GKI).
+- **Not every MediaTek phone ships mgk.** The moto g06 (MT6768, Android 15) runs Google's
+  own GKI build — `6.6.118-android15-8-g350f378eb496-ab14943902-4k`, kleaf on Google's
+  build host; the `-ab<build id>` is the tell — and ACK at that commit loads 427 of its
+  428 stock modules (the one fails on stock too), so it takes the generic
+  `linux-halium-gki_6.6.bb` (device-lagos.md). Read the version string before choosing
+  between ACK and the device tree.
 - **Toolchain: Google clang r416183b** (12.0.5), the stock kernel's own, on q25, mp01,
   radon and sm-t220 (sunfish and bramble use it too), through `GKI_CLANG_DIR:<machine>`.
 - **The KMI-poison list moves between MediaTek KMIs**: `CONFIG_USER_NS` on mgk
@@ -178,6 +197,11 @@ This is MediaTek-specific in practice: on the Qualcomm and Tensor ports the watc
   under cgroup_mutex while connmand holds rtnl waiting on an events work item whose
   kworkers wait on cgroup_mutex (measured on mp01; q25 carries it pre-emptively; see
   device-mp01.md § Kernel).
+- **Mali's pid lookup breaks Waydroid** on r32p1 (q25) and r38p1 (brax3) alike: a
+  patched rebuild ships as a vendor_dlkm override (graphics.md § Mali in a pid
+  namespace). Where the driver lives varies: in the kernel tree on MT6789
+  (`drivers/gpu/mediatek/gpu_mali`), out of tree on MT6835 (BaseOS
+  `vendor/mediatek/kernel_modules`); the stock `.ko`'s debug paths name the source.
 - **The watchdog driver is a module** (`mtk_wdt.ko`), unlike Qualcomm and Tensor (§ The
   hardware watchdog).
 - **4.x BSPs force-load the connectivity modules** (§ Connectivity combo); that is only safe

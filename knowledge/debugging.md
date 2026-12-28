@@ -71,6 +71,7 @@ MediaTek kernels often have no pstore console and, with USB as a vendor module, 
 `initramfs-scripts-halium` (meta-android) can write its own dmesg to flash, for devices where nothing else survives:
 
 - `initrd_log_fail` on the kernel command line turns it on. A background loop writes dmesg, mounts and the current stage every 3 s, and `panic()` writes a failure record. With it set, a failing initramfs **holds** (gadget and adbd up) instead of returning, so the device stops rebooting and the record stays the last thing written. Without the hold, `/bin/sh` with no console returns at once, init exits, and the kernel panics into another loop.
+- adbd is no longer in debug initramfs images: since meta-webos-ports 24b1aadcb (android-tools 35.0.2, 31 Oct 2026) it lives in `android-tools-adbd`, which `initramfs-android-image.bb` does not install, and adbd 35 refuses hosts without LuneOS's devmode service. Count on telnet over the network function or the ACM getty instead (device-lagos.md § Initramfs debug shell on a GKI 6.6 device).
 - default targets are `init_boot_a` (failure) and `init_boot_b` (progress), spare on the MT6789. **`initrd_log_part=<partname>`** names one partition instead: progress at 0 MiB, failure at 64 MiB. `cache` works where LuneOS bind-mounts over it from userdata (stock Android reformats it if it ever boots again).
 - with `initrd_log_part=` the logger starts right after `/proc`, `/sys` and devtmpfs, retrying for 10 s until the partition appears — which only works with built-in storage. Without it, logging starts after module load and mdev, and a boot that dies earlier writes nothing.
 - the boot-image header command line is the cheap way to set it on MediaTek: lk prints the cmdline it hands the kernel, so expdb confirms the flags arrived. Repacking the header needs no kernel rebuild, but a boot image with an AVB footer needs a fresh footer (meta-android `lib/halium/avb.py`).
@@ -109,14 +110,14 @@ The Halium-family initramfs exposes a telnet path that works when adb doesn't, a
 - **Reading the silence:** no USB device at all = kernel or initramfs never ran (unpack and inspect the flashed image; on A8–A10 Tier B suspect `skip_initramfs`, 1.6); port 23 answering = kernel + initrd fine, the rootfs transition failed.
 - **Halting boot deliberately:** hybris-boot honours `init_enter_debug`/`init_enter_debug2` marker files and `fastboot boot boot.img -c bootmode=debug`; UBports' recovery flow waits until `echo continue > /init-ctl/stdin`. LuneOS has no halt-boot flag file; `enable_adb` is the analogue.
 
-**LuneOS's own initramfs** starts `telnetd` at **`192.168.2.15` port 23** on its panic/debug path, with `udhcpd` serving the host `192.168.2.20–90` (no host-side configuration), and announces itself in iSerial (`LuneOS initrd telnet 192.168.2.15: <reason>`). It creates the functions named in `USB_FUNCTIONS` — default `rndis`; `ecm`, `acm` and `adb` only when a machine lists them — and links whichever the kernel supports. **Stock GKI 6.1 (bluejay/panther) ships ECM only; MTK 4.14 (mindphone) and athena's 4.19 RNDIS only**, so an ECM-only kernel needs `ecm` in `USB_FUNCTIONS`. Fixed gadget MACs (`FA:75:7F:BB:F4:E6`/`:E7`, first byte even) avoid the all-zeros-MAC refusal. ECM has no native Windows driver: use a Linux or macOS host on GKI Pixels (adb comes up alongside). All tools are busybox applets already in the initramfs. Two more channels ride along:
+**LuneOS's own initramfs** starts `telnetd` at **`192.168.2.15` port 23** on its panic/debug path, with `udhcpd` serving the host `192.168.2.20–90` (no host-side configuration), and announces itself in iSerial (`LuneOS initrd telnet 192.168.2.15: <reason>`). It creates the functions named in `USB_FUNCTIONS` (default `rndis`; `ecm` and `acm` when a machine lists them) and links whichever the kernel supports. **Stock GKI 6.1 (bluejay/panther) ships ECM only; MTK 4.14 (mindphone) and athena's 4.19 RNDIS only.** Since meta-smartphone cbdf76724 (2 Dec 2026) `rndis` falls back to ECM when the kernel has no RNDIS, and `ffs.adb` is added whenever the initramfs has `adbd-initramfs`. Before that, an ECM-only kernel without `ecm` in its machine.conf (panther, bluejay; lagos had it) came up with no network function at all, and adbd-initramfs had no USB function anywhere: found when a panther tester's host got no 192.168.2.x address. Fixed gadget MACs (`FA:75:7F:BB:F4:E6`/`:E7`, first byte even) avoid the all-zeros-MAC refusal. ECM has no native Windows driver: use a Linux or macOS host on GKI Pixels (adb comes up alongside). All tools are busybox applets already in the initramfs. Two more channels ride along:
 
 - **ACM serial console** — `acm.usb0` with a shell on `/dev/ttyGS0`; host `screen /dev/ttyACM0 115200`. Needs `CONFIG_USB_CONFIGFS_ACM=y` (stock GKI 6.1 and mindphone's 4.14 have it; athena's defconfig does not, and the function silently doesn't appear).
 - **netconsole** — after the debug network is up, init attaches a dynamic netconsole target streaming kmsg to UDP broadcast port 6666 (`nc -ul 6666` on the host); it **survives switch_root into the full boot**. Init then **replays the early printk buffer** into it (`dmesg` re-injected into `/dev/kmsg`, prefixed `replay:`), since dynamic targets don't get `CON_PRINTBUFFER`; that needs `printk.devkmsg=on`. The config it needs, and why it is unsafe wherever a prebuilt vendor network module loads (the athena and mindphone fragments carry it): kernel-config.md § Debug options. Never put `netconsole=` on the cmdline of a configfs-gadget kernel (kernel-config.md § The kernel command line).
 
 ### The debug gadget is not necessarily adb
 
-The gadget carries only the functions `USB_FUNCTIONS` names that the kernel supports, and the default (`rndis`) includes no adb: a gadget can come up as RNDIS, or ECM + ACM, with `adb devices` empty and the device perfectly reachable. Check all of these before concluding the device is dead:
+The gadget carries only the functions `USB_FUNCTIONS` names that the kernel supports (plus, since cbdf76724, ECM as the RNDIS fallback and adb when adbd-initramfs is present), so a build without adbd-initramfs has no adb: a gadget can come up as RNDIS, or ECM + ACM, with `adb devices` empty and the device perfectly reachable. Check all of these before concluding the device is dead:
 
 ```sh
 adb devices
@@ -124,6 +125,84 @@ ls /dev/ttyACM*                  # screen /dev/ttyACM0 115200
 ip -br link | grep -E "usb|enx"  # then: telnet 192.168.2.15
 lsusb | grep -iE "18d1|0e8d"     # raw enumeration
 ```
+
+### `offline` for good: adbd 35 needs FunctionFS AIO (kernel 3.15+)
+
+Since LuneOS moved from adbd 5.1.1 to 35.0.2, adbd submits its USB reads and
+writes through Linux AIO (`io_submit` on `/dev/usb-ffs/adb/ep1` and `ep2`).
+FunctionFS gained AIO in **3.15** (`usb: gadget: f_fs: add aio support`). On
+older kernels the endpoint files have no `aio_read`, so the 3.x aio core
+refuses every request with `EINVAL`. The device enumerates normally, with the
+booted system's product string rather than the initramfs' one, and then:
+
+```
+# host (adb server log, every ~5 s, forever)
+<serial>: connection terminated: write failed
+# device (journalctl -u android-tools-adbd)
+usb.cpp:300 USB event: FUNCTIONFS_ENABLE
+transport.cpp:1153 UsbFfs: connection terminated: failed to submit read: Invalid argument
+```
+
+`adb devices` shows `offline`; `adb reconnect` and reboots change nothing.
+First seen on mako-halium (3.4.113). Every kernel older than 3.15 is
+affected: the 3.4 and 3.10 Halium kernels (mako, flo, sm-t520, tenderloin,
+hammerhead, onyx, bullhead, a3-2015, athene, angler, goyavewifi). A device
+with working adb on such a kernel is running an image that still has adbd
+5.1.1, and its next image will break.
+
+**Check a kernel** (on the device, over SSH or from the initramfs shell):
+
+```sh
+grep -E ' (ffs_aio_cancel|ffs_epfile_aio_read|ffs_epfile_read_iter)' /proc/kallsyms
+```
+
+No match means no FunctionFS AIO. On newer kernels, module symbols carry a
+`$<hash>` suffix after the name, so do not anchor the pattern at the end of
+the line.
+
+**Two fixes, use both:**
+
+- **Kernel:** backport the f_fs AIO series. `herrie/tenderloin-3.4-gsi`
+  carries it:
+  - upstream's 3.13–3.15 f_fs commits (`add poll for endpoint 0`,
+    `remove loop from I/O function`, `add aio support`);
+  - the later f_fs fixes, up to 2024;
+  - `753746e827e3` ("fit the AIO path to the 3.4 aio core").
+
+  That last commit handles four ways the 3.4 aio core differs: `->ki_cancel`
+  runs without `ctx_lock`; readv/writev reach `->aio_read` synchronously;
+  short reads must copy only the bytes received; and the length must come
+  from the iovec. Port the f_fs commits as one block. Leave out the
+  tenderloin `msm72k_udc` commits next to them: those belong to tenderloin's
+  own USB controller driver.
+  Ported as local linux-shr branches `herrie/<machine>-3.4-ffs-aio` (mako,
+  sm-t520, hammerhead) and `herrie/<machine>-3.10-ffs-aio` (a3-2015,
+  goyavewifi). The 3.10 aio core needs its own adaptation:
+  - cancel must be registered with `kiocb_set_cancel_fn()`;
+  - each request must hold a reference to the process's `mm`, because the
+    3.10 aio context no longer does.
+
+  Verified on mako-halium: with the backport, stock adbd 35 connects over AIO
+  (`FUNCTIONFS_ENABLE`, no submit error) and `adb devices` shows the device.
+- **adbd:** meta-webos-ports patches adbd 35 to fall back to blocking
+  `read()`/`write()` on the endpoints when the first AIO read fails with
+  `EINVAL` (patch `0006` in `android-tools_35%.bbappend`). A kernel without
+  the backport still gets adb.
+- **Vendor f_fs:** CAF and vendor trees change `ffs_epfile_io` (round-up to
+  max packet size, `-EOVERFLOW`, `-ENODEV` once disabled, Spreadtrum's static
+  bounce buffers). The upstream series conflicts there. Keep the vendor
+  synchronous rules and add the AIO path beside them; do not let the
+  cherry-picks overwrite them.
+
+**adbd 35 makes a flaky UDC visible.** adbd 35 treats `FUNCTIONFS_DISABLE` or
+`UNBIND` as fatal and closes ep0. On android_usb kernels, closing ep0 unplugs
+the gadget and reopening it plugs it back in. A UDC driver that resets itself
+when the host is slow to enumerate (tenderloin's `msm72k_udc` "reset the PHY
+if no host shows up") can turn that into a reconnect loop.
+
+While adb is down, SSH over Wi-Fi is the quickest way in. Dev images bake the
+key from `LUNEOS_SSH_AUTHORIZED_KEYS` in local.conf into `/root/.ssh/`, and
+sshd accepts keys only.
 
 ### Two UDCs: never bind the gadget to `$(ls /sys/class/udc)`
 
@@ -191,6 +270,9 @@ to the tooling costs as much as one lost to the port (found on goyavewifi; see d
 - **Debug patches go in the kernel recipe, not on the branch,** marked remove-me, with the kernel
   otherwise unchanged so the next round compares. A debug patch that prints nothing is an answer too.
 - **Collect the container's logcat from the first round** (§ 2.4 Read the container's logcat).
+- **Repacking a ramdisk by hand must keep inode numbers.** In a newc cpio only the *last* member of a hard-link group carries the data. A repack script that renumbered inodes turned `e2fsck`, `fsck.ext2` and `fsck.ext3` into 0-byte files in three bluejay rounds; an empty executable exits 0, so the log said "e2fsck took 0 seconds" and a corrupt userdata was never repaired (device-bluejay.md). After every repack, extract old and new, `diff -rq --no-dereference` them, and compare `find -type f -size 0`.
+- **Prove the first step before theorising about the next.** If nothing shows that your code ran, make the next kit prove it (a sysrq reboot as `/init`'s first line costs one round and settles it; § 1.10).
+- **Say what a round erases.** A kit that also flashes userdata erases the tester's adb key and any state from earlier rounds; say so in the README, and keep a boot-only image for the next round.
 
 ## Stage 1 — Initramfs failures
 
@@ -285,6 +367,15 @@ xxd -l 4 ramdisk     # 02 21 4c 18 = LZ4 *legacy*, 1f 8b = gzip
 ```
 
 `GKI_RAMDISK_COMPRESSION = "lz4-legacy"` in the machine conf repacks it. It must be **legacy** lz4 (`lz4 -l`), not the frame format (`04 22 4d 18`) — `lib/decompress_unlz4.c` only knows the legacy magic.
+
+**The bootloader decides whether a mismatch shows.** On bluejay the gzip ramdisk booted with the Android 16 bootloader but not with Android 12's (`bluejay-1.1-8419703`), which puts it directly behind the LZ4 `vendor_boot` ramdisks; why the A16 bootloader tolerates it is not verified (zero padding between them is the guess). `unlz4` ran on from the last vendor segment into ours and read the gzip header as a block length: `Decoding failed`, unpacking stopped, and the vendor's `/init` (→ `/system/bin/init`) was already unpacked, so Android's init ran, failed on the LuneOS userdata and asked for **recovery**: four rounds of a remote kit looked like a crash in our init that never ran. Two cheap checks would have caught it in round 1: a test `/init` whose first line is `echo b > /proc/sysrq-trigger` (no reboot → our init does not run), and a host replay of the kernel's unlz4 loop over the real `vendor_ramdisk*` + ours. Match the vendor's format on every device, even where the mismatch happens to boot (device-bluejay.md § Android 12 vendor).
+
+### 1.12 userdata: a journal-less filesystem is never really checked
+
+- `e2fsck -y` without `-f` trusts the superblock's clean flag. A filesystem with no journal that died mid-write still says clean, so the boot check returns 0 and mounts it ("mounting unchecked fs" in dmesg). Verified on the host with a corrupted image.
+- bluejay's userdata image was made with `-O ^has_journal`; a kernel panic during the container's first `/data` setup left 716 checksum errors under `/data/misc` and `/data/vendor`, and half the container crash-looped (device-bluejay.md § Round 7 in detail). Since meta-smartphone 1c428c954 `userdataimg.bbclass` keeps the journal, and 433d3bede makes `halium-boot.sh` run `e2fsck -f` when there is no journal, then add one with `tune2fs -O has_journal`, and log e2fsck's exit code (with its last lines if ≥ 4).
+- With a journal, e2fsprogs 1.47's `mke2fs.conf` also enables **`orphan_file`** (ext4 uses it from Linux 5.15). It is a *compat* feature, so older kernels mount the filesystem and ignore it: bluejay's `rootfs.img` has it and mounts on 5.10. Only the ro_compat `orphan_present` flag, which a 5.15+ kernel sets while orphans are pending, would force an older kernel to read-only. `userdataimg.bbclass` clears `orphan_file` anyway, to keep the image's feature set as it was (883a030b6).
+- Symptom in the container: services that touch `/data/vendor` or `/data/misc` exit with "Not a data message" (EBADMSG) or "Not a directory" (ENOTDIR). `dmesg | grep 'EXT4-fs error'` first.
 
 ### 1.11 Vermagic: match it rather than force it
 
@@ -418,6 +509,7 @@ Bring-up and debugging detail per radio is in connectivity.md (Wi-Fi incl. the r
 2. **Zero-interval GTimerSource spin.** A `GTimerSource` with `interval_ms == 0` expires the instant it is dispatched and re-arms without reaching poll: `sleepd` at 25% of a core, ~40,000 wakeups/s (fixed in sleepd `herrie/fix-zero-interval-timer`). Signature: a constant fraction of a core, enormous wakeup count, no I/O.
 3. **pulseaudio pinned by an uncorked stream.** A GStreamer pipeline left PLAYING after EOS keeps an uncorked sink input, so `module-suspend-on-idle` never suspends the sink. Diagnose with `pactl list sink-inputs` (`Corked: no` long after the sound ended); prove the cost with `pactl suspend-sink <sink> 1`. (The Qt 6 EOS case and its numbers: device-sargo.md § Idle health.)
 4. **Kernel debug spam wears flash.** A driver shipping a verbose `debug_mask` can nearly double idle writes (sargo's `qpnp_smb2`; device-sargo.md § Idle health). Silence it via module parameters in a `tmpfiles.d` rule — **not** via the device-config sparse overlay, which has no ordering against `systemd-tmpfiles-setup.service`.
+6. **A socket listener that will not accept spins.** `module-palm-policy` (pulseaudio) held one audiod connection and, when a second arrived, only logged `handle_io_event_socket could not create new connection on socket`: the listening socket stayed readable and the main loop ran flat out, 290,568 lines within ten minutes, journald at 11 min CPU in 26 min (bluejay, Android 12). It needs a pulseaudio restart to trigger (there the AoC DSP watchdog crash killed it twice and audiod reconnected twice), which is why sixteen other ports never saw it. Fix: drop the old connection and accept the new one (meta-webos-ports ab36507be, for pulseaudio-webos). Test any port with `kill -9` on pulseaudio and watch the journal rate.
 5. **Restart loops cost CPU.** Services restarting every few seconds keep cores busy and look like a slow port: on bullhead WebAppMgr every 6 s and sensorfwd every second kept four A53s busy, touch was slow and sound repeated. Look for restart loops before blaming performance (device-bullhead.md).
 
 ## Symptom → likely cause → where to look
@@ -483,7 +575,7 @@ Bring-up and debugging detail per radio is in connectivity.md (Wi-Fi incl. the r
 | Wi-Fi works but no 5 GHz networks; `iw reg get` says country 00 | No regulatory.db, or the latched early load | connectivity.md § Regulatory domain |
 | Ping works, TCP hangs | Path problem (often the router's band bridging) | connectivity.md § "Wi-Fi associates, ping works, but TCP hangs" |
 | `Required key not found` on modprobe | Module signature enforcement (Tier B) | kernel-modules.md § Module signing |
-| Vendor modules never load on a rebuilt GKI kernel though the CRC check passes | `CONFIG_MODULE_SIG_PROTECT` must be off | kmi-crc-matching.md § A failure class invisible to CRC checks: MODULE_SIG_PROTECT |
+| Vendor modules never load on a rebuilt GKI kernel though the CRC check passes | `CONFIG_MODULE_SIG_PROTECT` must be off where its lists are populated (not on every tree) | kmi-crc-matching.md § A failure class invisible to CRC checks: MODULE_SIG_PROTECT |
 | MTK modem "exception", RIL dead | Wrong fstab → NV partitions unmounted | connectivity.md § Modem failures on the Android side |
 | SIM never detected (Qualcomm) | `/dev/block/bootdevice/by-name` structure missing | connectivity.md § Modem failures on the Android side |
 | BT HAL can't open its node | Container ueventd ownership vs vendor ueventd.rc | connectivity.md § Bluetooth |

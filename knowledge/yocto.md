@@ -62,7 +62,10 @@ Real examples on disk:
 **`meta-google/conf/machine/sargo.conf`** (Tier B, Pixel 3a) — a machine that builds
 only the kernel and boot image; the rootfs is `halium-arm64`'s:
 - `PREFERRED_PROVIDER_virtual/kernel ?= "linux-google-sargo"`
-- `PREFERRED_VERSION_android-headers-halium = "16.0%"` (tracks the GSI, below)
+- `PREFERRED_VERSION_android-headers-halium = "${HALIUM_GSI_HEADERS_VERSION}"` (tracks the GSI,
+  below; the variable is set once, to `"17.0%"`, in meta-android's `layer.conf` since
+  meta-smartphone 72327a68a, and 37 machine files take it from there. tenderloin-halium,
+  hammerhead-halium and mako-halium keep `"9.0%"` for their own Halium 9 system)
 - `VIRTUAL-RUNTIME_android-system-image = ""` — no system image baked in
 - No XSERVER: the stack is hwcomposer-based.
 - Still hardcoded: `ANDROID_BOARD_BOOTIMAGE_PARTITION = "/dev/block/mmcblk0p13"`,
@@ -213,11 +216,13 @@ The copy sits in `do_install:prepend` rather than a `do_unpack` postfunc because
 consumes `${UNPACKDIR}/system.img` in place, so re-copying keeps a re-run idempotent.
 
 - mindphone points at its 32-bit GSI through the same include, with
-  `HALIUM_LUNEOS_GSI16_ARCH = "halium_arm"` and its own PV/SHA in
-  `android-system-image-mindphone.bb`.
-- The 16.0 GSI in use is pinned once, in
-  `meta-android/recipes-core/android-system-image/halium-luneos-gsi-16.inc`
-  (`HALIUM_LUNEOS_GSI16_PV`/`_SHA256`/`_ARCH`, weak assignments a device may override);
+  `HALIUM_LUNEOS_GSI_ARCH = "halium_arm"` in `android-system-image-mindphone.bb`; the
+  version is shared and only the checksum depends on the architecture.
+- The GSI in use is pinned once, in
+  `meta-android/recipes-core/android-system-image/halium-luneos-gsi.inc`
+  (`HALIUM_LUNEOS_GSI_ANDROID`, `_PV`, `_SHA256_halium_arm64`/`_halium_arm`, `_ARCH`: weak
+  assignments a device may override). Until meta-smartphone ecbec52f8 (21 Dec 2026) the file was
+  `halium-luneos-gsi-16.inc` and the variables `HALIUM_LUNEOS_GSI16_*`;
   every `android-system-image-<device>` recipe requires it. Published releases: see
   gsi-building.md.
 

@@ -11,7 +11,7 @@ The generic `/android` system image LuneOS mounts is a **Halium GSI**: an AOSP/L
 | Halium trees (with `.repo` + hybris-patches) | one checkout per generation (`<halium tree>/{11.0,13.0,14.0,16.0}`) |
 | Published GSIs | `webOS-ports/halium-images` GitHub releases |
 | 16.0 device-tree patches | `Herrie82/android_device_halium_halium_arm64` branch `herrie/16.0` (tip `25c6f12`) |
-| The 16.0 GSI the recipes use | pinned once in `meta-android/recipes-core/android-system-image/halium-luneos-gsi-16.inc` |
+| The GSI the recipes use | pinned once in `meta-android/recipes-core/android-system-image/halium-luneos-gsi.inc` (17.0 `20261220-1` since 21 Dec 2026) |
 
 Published generic GSI releases (`gh release list -R webOS-ports/halium-images`):
 
@@ -28,6 +28,8 @@ Published generic GSI releases (`gh release list -R webOS-ports/halium-images`):
 | `halium-luneos-20261104` | 16.0 `halium_arm` and `halium_arm64` `20261104-1`: droidmedia's decoder fixes (a failing codec wakes the reader waiting for its output; the reader stops before its source is freed; an input frame larger than the codec's buffer is refused; the buffer queue's slots are emptied under its lock) |
 | `halium-luneos-20261107` | 16.0 `halium_arm` `20261107-1`, `halium_arm64` `20261107-2`: droidmedia only |
 | `halium-luneos-20261108` | 16.0 `halium_arm` and `halium_arm64` `20261108-1`, plus `hammerhead-halium-vendor.img`: linkerconfig reads a vendor binary's target SDK from a `.version` file next to it (`enable.target.sdk.version`); CameraClient hands HAL1 recording frames back to the HAL off its callback thread (QCamera2 joins that thread in `stopRecording()` under the device lock, which deadlocked until minimediaservice restarted); `init.halium.rc` preloads `libselinux_stubs.so` for vndservicemanager by soname again. Still VNDK v27–v34 |
+| `halium-luneos-20261116` | 16.0 `halium_arm` and `halium_arm64` `20261116-1`, the last 16.0 GSI and the first version every device shared: libsysutils' NetlinkListener skips uevent messages that did not come from the kernel instead of logging `recvmsg failed (I/O error)` for every udev event; droidmedia and minimediaservice fixes for Exynos encoders and the HAL1 CameraClient |
+| `halium-luneos-20261220` | **17.0** `halium_arm64` and `halium_arm` `20261220-1`, the first Halium 17.0 GSIs: AOSP android-17.0.0_r1 with the LineageOS lineage-24.0 projects, SDK 37, patches in Halium/hybris-patches pull request 96; VNDK v27–v34 as before. sha256 `21571393…141991` (arm64), `efce8dce…e335b3c` (arm) |
 
 The build tooling itself lives in no repository — `halium-images` is release hosting only — so capturing the process as CI is a first-class task.
 
@@ -173,13 +175,15 @@ Why sargo worked on 16 without any of this: its vendor is 12.1 (v32, already shi
 
 ## Packaging and wiring into Yocto
 
-Package the built `system.img` as `halium-luneos-<ver>-<date>-N-<product>.tar.bz2`, publish it as a `webOS-ports/halium-images` release, and bump `HALIUM_LUNEOS_GSI16_PV`/`_SHA256` in `halium-luneos-gsi-16.inc` (every machine moves together; a device that must stay behind overrides the weak assignments in its own recipe, as mindphone does for `halium_arm`). The `.inc` does the sparse→ext4 conversion + `/android/{system,vendor,data,...}` symlinks and consumes `${UNPACKDIR}/system.img` in place (`mv` → `simg2img` → `rm`) — note modern trees use `${UNPACKDIR}`, not `${WORKDIR}`. The image installs as `android-rootfs.img` (system-as-root mode of the initramfs).
+Package the built `system.img` as `halium-luneos-<ver>-<date>-N-<product>.tar.bz2`, publish it as a `webOS-ports/halium-images` release, and bump `HALIUM_LUNEOS_GSI_PV` and the two `HALIUM_LUNEOS_GSI_SHA256_<arch>` values in `halium-luneos-gsi.inc`, and `HALIUM_LUNEOS_GSI_ANDROID` when the Android version changes (every machine moves together; a device that must stay behind overrides the weak assignments in its own recipe; 32-bit ports only set `HALIUM_LUNEOS_GSI_ARCH = "halium_arm"`). When the generation changes, `HALIUM_GSI_HEADERS_VERSION` in meta-android's `layer.conf` moves with it, and no machine file does. The `.inc` does the sparse→ext4 conversion + `/android/{system,vendor,data,...}` symlinks and consumes `${UNPACKDIR}/system.img` in place (`mv` → `simg2img` → `rm`) — note modern trees use `${UNPACKDIR}`, not `${WORKDIR}`. The image installs as `android-rootfs.img` (system-as-root mode of the initramfs).
 
-**Current pins (8 Nov 2026).** `halium-luneos-gsi-16.inc` defaults to `20261108-1` on meta-smartphone's `herrie/security-integration-v2` branch (github.com/Herrie82/meta-smartphone); `wrynose` still has `20261017-1` until that branch is merged. Recipes that pin their own on that branch: a3-2015-halium and hammerhead-halium `20261108-1` (`halium_arm`), mindphone `20261107-1` (`halium_arm`), goyavewifi, vince-halium and tenderloin `20261017-1`, bullhead-halium and `android-system-image-legacy-gsi.inc`'s own default `20261007-1`. A legacy vendor image derived against one of these comes out the same against the next (checked on hammerhead against 20261107-1 and 20261108-1), so it is not rebuilt with each bump.
+**Current pin (21 Dec 2026).** `halium-luneos-gsi.inc` gives 17.0 `20261220-1` to every recipe that takes the shared GSI (meta-smartphone ecbec52f8), and no recipe sets a version of its own any more. What ran it: q25 (`halium_arm64`) and mindphone (`halium_arm`) to the LuneOS UI; the build of the day before also brax3, bluejay, tegu, hammerhead and tenderloin. No other machine has, and the vendor images published for the legacy devices were made against 16.0 GSIs. The header set was compiled against only by libhybris for tegu (the same 219 warnings as against 16.0); no 32-bit build against 17.0 existed on that date. `android-gsi-overrides-a17`, which bound Android 17's `libcamera_metadata.so` over the 16.0 GSI's for Android 17 camera HALs (their `android.info.deviceType` tag failed with -38 and cameraserver saw 0 devices), is gone again: its hook only acted while the GSI's SDK was below 37.
+
+**Pins on 8 Nov 2026, for the record.** `halium-luneos-gsi-16.inc` defaulted to `20261108-1` on meta-smartphone's `herrie/security-integration-v2` branch (github.com/Herrie82/meta-smartphone); `wrynose` still has `20261017-1` until that branch is merged. Recipes that pin their own on that branch: a3-2015-halium and hammerhead-halium `20261108-1` (`halium_arm`), mindphone `20261107-1` (`halium_arm`), goyavewifi, vince-halium and tenderloin `20261017-1`, bullhead-halium and `android-system-image-legacy-gsi.inc`'s own default `20261007-1`. A legacy vendor image derived against one of these comes out the same against the next (checked on hammerhead against 20261107-1 and 20261108-1), so it is not rebuilt with each bump.
 
 Selecting between a GSI and an old device build per machine: yocto.md § android-system-image recipes.
 
-There is no standalone GSI artifact the installer picks per device; each machine gets the GSI through an `android-system-image-<device>` recipe in the image. With the 16.0 GSI carrying VNDK 27–34, one GSI per architecture would cover every current vendor.
+There is no standalone GSI artifact the installer picks per device; each machine gets the GSI through an `android-system-image-<device>` recipe in the image. With the shared GSI carrying VNDK 27–34, one GSI per architecture would cover every current vendor.
 
 When a machine moves to a newer GSI generation, its android-headers move with it: yocto.md § What a machine conf contains.
 
@@ -189,11 +193,11 @@ They do not build GSIs: they re-host UBports Jenkins artifacts pinned to a job n
 
 Also do not rely on `mirrors.lolinet.com/firmware/halium/GSI` — not updated since 2020.
 
-## Legacy devices: a vendor.img for the 16.0 GSI
+## Legacy devices: a vendor.img for the shared GSI
 
-Every device runs the 16.0 GSI, including those with no Treble vendor of their own. For them
+Every device runs the shared GSI (16.0 when this was worked out, 17.0 since 21 Dec 2026), including those with no Treble vendor of their own. For them
 the vendor half is converted into a Treble-shaped `vendor.img` at build time and shipped next to
-the GSI; the headers follow the GSI (16.0), not the vendor.
+the GSI; the headers follow the GSI, not the vendor.
 
 - **Pre-Treble Halium 9 builds** (hammerhead, mako, tenderloin): one monolithic `system.img`
   with the vendor payload under `/system/vendor`, plus vendor pieces scattered over the rest of
@@ -300,6 +304,49 @@ A converted image can be published next to the GSI as `<machine>-vendor.img` in 
 `halium-images` release; a recipe that sets `HALIUM_LEGACY_VENDOR_SHA256` then fetches it as is
 instead of deriving it (sm-t520 does). Such a device must use the GSI unmodified, or the GSI it
 gets is not the one the image was made against.
+
+### A root path the GSI has no directory for: the container-root overlay
+
+The GSI is loop-mounted read-only, so a vendor that needs root-level paths the GSI lacks used
+to get them patched into the image (`HALIUM_LEGACY_GSI_LINKS`), which pins that device to an
+unshareable GSI and keeps it off the published-`vendor.img` path. MediaTek's `ccci_fsd` is
+the case: it looks for the modem's protected files at the hardcoded `/protect_f` and
+`/protect_s`. With `ANDROID_ROOT_OVERLAY = "1"` in the machine, `pre-start.sh` stacks a
+tmpfs overlay on the container root (lowerdir the pristine GSI) before the sub-mounts are
+bound in, and creates the two symlinks there, pointing at the partitions `mount-android.sh`
+mounted under `/mnt/vendor`. `LXC_ROOTFS_WRITABLE` stays 0, so the init.rc-patching hooks
+still skip and Android remounts `/` read-only itself. `post-stop.sh` undoes the overlay and
+its lowerdir bind; before that a stop left `/run/aroot/lower` pinning the GSI's loop device
+and the next start reused the stale overlay (meta-smartphone 3e267fbdd, 6d9204702; tested on
+the Meizu M6T). The machine then sets `HALIUM_LEGACY_GSI_AUTODETECT = "0"` and no
+`HALIUM_LEGACY_GSI_LINKS`, as the prebuilt guard in `android-system-image-legacy-gsi.inc`
+requires.
+
+### An Android 7 MediaTek vendor (Meizu M6T)
+
+What the M6T added to the legacy tooling (meta-smartphone 2bcc1a669, 179d51662, f3238ffb6;
+worked example: device-m6t.md):
+
+- `HALIUM_LEGACY_RENAME_LIBS` gives a vendor library another file name and soname, so that
+  one of ours can take the old name and pass calls on to the original.
+- A `HALIUM_LEGACY_LD_SHIMS` entry can name old libraries after the shim; the dependency on
+  those is dropped, for a shim that has what is used of them. A binary that calls a library
+  without linking it (`mnld|liblog.so`) gets it added the same way.
+- `HALIUM_LEGACY_DROP_FILES` leaves vendor files out, and shims are matched by ELF class:
+  a 64-bit vendor build under the 32-bit GSI brings 64-bit libraries in `/vendor/lib` that
+  hide the 32-bit ones, and a 64-bit service's seccomp policy kills its 32-bit replacement
+  with SIGSYS.
+- `android-system-image-legacy-a9-services` (all 32-bit, built from a Halium 9 tree) gained
+  configstore, vndservicemanager, libnativehelper, a sensors service, the Bluetooth HAL
+  service, `HALIUM_LEGACY_A9_MTK_RIL` (the vendor's `mtk-ril.so` in a rild that offers
+  `android.hardware.radio@1.1`, since such a vendor's mtkrild speaks a socket protocol oFono
+  does not), `HALIUM_LEGACY_A9_GNSS`, `HALIUM_LEGACY_A9_CAMERA_IMPL` (the Android 9 camera
+  provider, changed to leave out a camera without the required metadata instead of crashing)
+  and `HALIUM_LEGACY_A9_KEYMASTER` (the keymaster@3.0 service).
+- `HALIUM_LEGACY_SKIP_SERVICES` also skips services in the vendor's own scripts; a service
+  that waits for a property must be listed, because `start-android-hals.sh` starts those.
+- libhybris has an optional sphal namespace for an old vendor (`HYBRIS_SPHAL_PATHS` on the
+  host) and a Mali-TLS pthread-key shadow hook for the old MT6750 Mali blob (patch 0008).
 
 ## GSI-side fixes for legacy vendors
 

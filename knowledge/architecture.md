@@ -14,15 +14,15 @@ The trick is not really "GSI" in the Android sense — it is **Project Treble**:
 - `/android` (our generic Halium GSI) provides Android init + `hwservicemanager`/`servicemanager` + the VNDK/`libbinder`/`libhidl` set the vendor HALs link against.
 - Compatibility is negotiated at runtime through **VINTF** (`compatibility_matrix.xml` / `manifest.xml`). The binding constraint is the **vendor API level**, *not* the Android version the device currently runs. Read it from `ro.vndk.version`, or from `ro.vendor.build.version.sdk` on A15+ vendors, which have no `ro.vndk.version` and whose `ro.board.api_level` is a YYYYMM date (202404, 202504) rather than an SDK number (see device-fajita.md). Never read `ro.build.version.release` for this.
 - **An A15+ vendor needs no VNDK snapshot.** Android 15 deprecated VNDK: the former VNDK libs ship in `/vendor` itself, `ro.vndk.version` is absent, and the GSI only has to provide the framework side. Older vendors need the GSI to carry the snapshot matching their `ro.vndk.version` (linkerconfig looks it up by exact version); the snapshot matrix is in gsi-building.md.
-- **Everything runs the 16.0 GSI**, on both arm64 (`halium_arm64`) and 32-bit armv7 (`halium_arm`) userlands, and every GSI machine pins `android-headers-halium` 16.0. The GSI carries the VNDK 27–34 snapshots, so one image serves vendors from Android 8.1 to 14 as well as A15+ vendors, which need none. Limitation: libhybris past Android 13 is community-patched (see Key risks).
-- **Legacy devices convert their vendor bits into a `vendor.img` the 16.0 GSI consumes.** A device with no usable Treble vendor — a pre-Treble Halium 9 build whose vendor payload sits inside one monolithic `system.img`, or a vendor built from an old LineageOS tree — gets a Treble-shaped `vendor.img` made from it at build time and shipped beside the GSI, instead of running an old per-device Android. See gsi-building.md § Legacy devices: a vendor.img for the 16.0 GSI.
+- **Everything runs one shared GSI, Halium 17.0 since 21 Dec 2026** (`20261220-1`: AOSP android-17.0.0_r1 with the LineageOS lineage-24.0 projects, SDK 37), on both arm64 (`halium_arm64`) and 32-bit armv7 (`halium_arm`) userlands. Every GSI machine takes `android-headers-halium` from `HALIUM_GSI_HEADERS_VERSION` (`17.0%`, meta-android `layer.conf`). The GSI carries the VNDK 27–34 snapshots, so one image serves vendors from Android 8.1 to 14 as well as A15+ vendors, which need none. Before that it was the 16.0 GSI, and that is what "the 16.0 GSI" and "Halium 16" mean in the device files, each of which records what ran on its own date: the 17.0 images were booted to the LuneOS UI on q25 and mindphone, and the build of the day before on brax3, bluejay, tegu, hammerhead and tenderloin; no other machine has run a 17.0 GSI, and the legacy vendor images were made against 16.0 ones (gsi-building.md § Packaging and wiring into Yocto). Limitation: libhybris past Android 13 is community-patched (see Key risks).
+- **Legacy devices convert their vendor bits into a `vendor.img` the shared GSI consumes.** A device with no usable Treble vendor — a pre-Treble Halium 9 build whose vendor payload sits inside one monolithic `system.img`, or a vendor built from an old LineageOS tree — gets a Treble-shaped `vendor.img` made from it at build time and shipped beside the GSI, instead of running an old per-device Android. See gsi-building.md § Legacy devices: a vendor.img for the shared GSI.
 
 ## The artifact table
 
 | Artifact | Count | Device-specific? |
 |---|---|---|
 | LuneOS rootfs (`rootfs.img`) | **1** for all arm64 devices (`MACHINE=halium-arm64`); the 32-bit ports build theirs per machine | arm64: no |
-| Halium GSI (`system.img` → `/android`) | **1 in use**: 16.0, as `halium_arm64` (aarch64) and `halium_arm` (armv7). 9.0/11.0/13.0/14.0 are built and published; only sargo has also run on 14.0 | no — the GSI carries a VNDK snapshot per vendor API level |
+| Halium GSI (`system.img` → `/android`) | **1 in use**: 17.0 (16.0 until 21 Dec 2026), as `halium_arm64` (aarch64) and `halium_arm` (armv7). 9.0/11.0/13.0/14.0/16.0 are built and published; only sargo has also run on 14.0 | no — the GSI carries a VNDK snapshot per vendor API level |
 | Boot image (kernel + LuneOS initramfs) | **~4 GKI KMIs** + one per legacy device | GKI: no. Legacy: yes |
 | Device adaptation (udev, audio, modem, quirks) | ~15 tiny files per device | yes, but *data*, not a build |
 
@@ -160,23 +160,32 @@ One row per port. The State column only summarises the Status table of each
 `device-<codename>.md`, which carries its own date, the per-subsystem detail, sources and
 open issues.
 
+The GSI column is the generation each device was last recorded on; the recipes all moved to 17.0 on 21 Dec 2026 (above).
+
 | Device | Product | SoC | Tier | Kernel | Vendor | GSI | State |
 |---|---|---|---|---|---|---|---|
 | `sargo` | Google Pixel 3a | Qualcomm SDM670 | B | 4.9.124 (linux-google-sargo) | Android 12.1, VNDK 32 | 16.0 (and 14.0) arm64 | full UI; most subsystems work; the GSI pilot |
-| `bluejay` | Google Pixel 6a | Google Tensor gs101 | A | ACK android14-6.1 (linux-halium-gki_6.1) | Android 16 bp4a | 16.0 arm64 | kernel and initramfs boot on hardware; UI on Mali open |
+| `bluejay` | Google Pixel 6a | Google Tensor gs101 | A | ACK android14-6.1 (linux-halium-gki_6.1); 5.10 kit for the Android 12 vendor | Android 16 (CP1A) and 17 (CP4A); Android 12 SD2A on a tester's phone | 17.0 arm64 | fully working per the owner (28 Dec 2026), suspend untested; boots with the bootloader locked to our AVB key (device-bluejay.md) |
 | `panther` | Google Pixel 7 | Google Tensor G2 gs201 | A | bluejay's kernel binary | Android 16 bp4a | 16.0 arm64 | host-side verified (204/204 modules); never flashed |
-| `sunfish` | Google Pixel 4a | Qualcomm SM7150-AB (730G) | B | 4.14.357 LineageOS, own vendor-module build | LineageOS 23.2 (SDK 36) | 16.0 arm64 | boots to UI; camera and fingerprint broken; several subsystems unknown |
+| `tegu` | Google Pixel 9a | Google Tensor G4 zumapro | A | bluejay's android14-6.1 kernel (linux-halium-gki_6.1) | Android 17 cp3a, AIDL-only HALs | 17.0 arm64 | fully working per the owner (28 Dec 2026), suspend untested (device-tegu.md) |
+| `tokay` | Google Pixel 9 | Google Tensor G4 zumapro | A | the same android14-6.1 kernel | Android 17 cp3a (tegu's build) | 17.0 arm64 | built and verified host-side (340 modules); machine never recorded as run (device-tokay.md) |
+| `cubs` | Google Pixel 11 | Google Tensor G6 | A | GKI android16-6.12, 6.12.81 with Rust (linux-halium-gki_6.12) | Android 17 cp4a | 17.0 arm64 | kernel KMI-clean host-side; never run on hardware (device-cubs.md) |
+| `sunfish` | Google Pixel 4a | Qualcomm SM7150-AB (730G) | B | 4.14.357 LineageOS, own vendor-module build | LineageOS 23.2 (SDK 36) | 16.0 arm64 | fully working, confirmed by an end user (17 Nov 2026) (device-sunfish.md) |
 | `bramble` | Google Pixel 4a 5G | Qualcomm SM7250 (765G) | B | 4.19.325 LineageOS redbull | LineageOS 23.2 | 16.0 arm64 | built and verified host-side; never booted |
 | `mindphone` | GreenTouch MindPhone | MediaTek MT6739 | B, 32-bit | 4.14.186 vendor tree | Android 11, VNDK 30 | 16.0 arm | UI, Wi-Fi, BT, dual-SIM, audio and T9 work |
 | `q25` | Zinwa Q25 / Q25 Pro | MediaTek MT6789 (G99) | A (mgk; device tree, not ACK) | 5.10.198 LineageOS xelex | Android 12, VNDK 31 | 16.0 arm64 | runs on hardware; keyboard works; radios not recorded |
 | `mp01` | Minimal Phone MP01 | MediaTek MT6789 (G99) | A (mgk) | 5.10.233 vendor source | Android 12, VNDK 31 | 16.0 arm64 | boots to UI (E Ink); open items in the device file |
-| `brax3` | BraX3 | MediaTek MT6835 (Dimensity 6300) | A (mgk android13-5.15; device tree, not ACK) | 5.15.209 Brax BaseOS | Android 16 (LineageOS 23.2: BaseOS / iodéOS) | 16.0 arm64 | kernel KMI-clean and boot images built; never flashed |
+| `brax3` | BraX3 | MediaTek MT6835 (Dimensity 6300) | A (mgk android13-5.15; device tree, not ACK) | 5.15.209 Brax BaseOS | Android 16 (LineageOS 23.2: BaseOS / iodéOS) | 16.0 arm64 | working per the owner (17 Nov 2026); UI, Wi-Fi, audio, BT, camera, eSIM, Waydroid, suspend; physical-SIM calls untested (device-brax3.md) |
+| `lagos` | Motorola moto g06 | MediaTek MT6768 (G81) | A (Google GKI android15-6.6; ACK) | ACK 6.6.118 (linux-halium-gki_6.6) | Android 15, no VNDK | 16.0 arm64 | all hardware working per the owner (17 Nov 2026); UI, Wi-Fi, calls, data, fingerprint confirmed (device-lagos.md) |
 | `radon` | FuriLabs FuriPhone FLX1s | MediaTek MT6877 | B | 4.19.325 FuriLabs | Android 12L, VNDK 32 | 16.0 arm64 | UI, audio, Wi-Fi, camera work; BT and modem not recorded |
-| `titanpocket` | Unihertz Titan Pocket | MediaTek MT6771 (P70) | B | 4.14.186 ALPS tree | Android 11, VNDK 30 | 16.0 arm64 | boots to UI, keyboard works; audio fails |
+| `titanpocket` | Unihertz Titan Pocket | MediaTek MT6771 (P70) | B | 4.14.186 ALPS tree | Android 11, VNDK 30 | 16.0 arm64 | working per the owner (17 Nov 2026); audio, camera, fingerprint, FM, suspend work; rotation freezes after screen-off (device-titanpocket.md) |
+| `titan` | Unihertz Titan | MediaTek MT6771 (P60) | B | 4.14.141 UBports halium-10.0 tree | Android 10, VNDK 29 | 16.0 arm64 | working per the owner (17 Nov 2026); UI since 12 Nov; calls and GPS untested (device-titan.md) |
 | `sm-t220` | Samsung Galaxy Tab A7 Lite Wi-Fi | MediaTek MT8768T | B | 4.19.191 Samsung | Android 12, VNDK 31 | 16.0 arm64 | boots; audio, media, display, touch, Wi-Fi, camera work |
 | `a3-2015-halium` | Samsung Galaxy A3 (2015) | Qualcomm MSM8916 | B, 32-bit | 3.10.108 | LineageOS 18.1, VNDK 30 | 16.0 arm | UI, modem, Wi-Fi, BT, audio, camera work |
 | `goyavewifi` | Samsung Galaxy Tab 3 Lite 7.0 Wi-Fi (SM-T113) | Spreadtrum SC7730S | B, 32-bit | 3.10.103 community sc8830 | LineageOS 16.0, VNDK 28 | 16.0 arm | UI draws, touch works (tester, 16 Oct); rest untested |
 | `bullhead-halium` | LG Nexus 5X | Qualcomm MSM8992 | B | 3.10.108 LineageOS (arm64) | LineageOS 21, no VNDK | 16.0 arm64 | UI; most subsystems work; BT and headphone jack in progress |
+| `m6t-halium` | Meizu M6T | MediaTek MT6750 | B, 32-bit userland on an arm64 kernel | 3.18.140 ReMeizu tree | Android 7 (Flyme) through a Halium 9 build, VNDK 28 | 17.0 arm | UI, Wi-Fi, BT, audio, sensors, cameras, Waydroid work; modem finds networks, not registered (device-m6t.md) |
+| `suzu` | Sony Xperia X | Qualcomm MSM8956 | B | 4.9.337 Chippa-a CAF tree (linux-sony-suzu) | unofficial LineageOS 20, VNDK 33, on the `oem` partition | 17.0 arm64 | fully working per the owner (28 Dec 2026), cellular untested (device-suzu.md) |
 | `athena` | BlackBerry KEY2 | Qualcomm SDM660 | B | 4.19.325 | LineageOS 22 (A15) | 16.0 arm64 | lock screen; BT, NFC, sensors, camera broken |
 | `fajita` | OnePlus 6T | Qualcomm SDM845 | B | 4.9.337 LineageOS | LineageOS 22.2 (A15) | 16.0 arm64 | builds, verified host-side; never run on hardware |
 | `surya` | Xiaomi POCO X3 NFC | Qualcomm SM7150-AC (732G) | B | 4.14.356 LineageOS | /e/OS A15 | 16.0 arm64 | container up once; otherwise untested |
