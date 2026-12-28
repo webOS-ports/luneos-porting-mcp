@@ -121,8 +121,7 @@ grown to the partition on first boot. No vbmeta step (`FASTBOOT_VBMETA_PARTITION
 ## Open issues
 
 - Cellular is untested.
-- `suzu.conf` and the adaptation's deviceinfo still carry "not tried under LuneOS" and "not
-  yet checked on a booted device" comments from before the first boot.
+- The display PPI (441) is arithmetic, not measured on the panel.
 
 ## Sources
 
