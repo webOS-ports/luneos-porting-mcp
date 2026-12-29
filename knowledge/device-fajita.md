@@ -1,19 +1,20 @@
 # Device: fajita (OnePlus 6T, SDM845)
 
-OnePlus 6T (`fajita`), Qualcomm SDM845, Tier B on a LineageOS 22.2 (A15) vendor: kernel and boot image build and are verified; never run on hardware.
+OnePlus 6T (`fajita`), Qualcomm SDM845, Tier B on a LineageOS 22.2 (A15) vendor: kernel, boot image and userdata image build and are verified on the host; never run on hardware.
 
 The least work of any Tier B port in the tree: no vendor kernel modules, no dynamic partitions, no retrofit metadata, no per-device rootfs — one machine conf, one kernel recipe, one config fragment and one `deviceinfo`. Everything about the device is derived from LineageOS's `lineage-22.2` device and kernel trees and the paired LineageOS build, not from a booted phone. It found two generic bugs: the header-v1 dtb drop (boot-images.md § Boot header versions) and A15's dated `ro.board.api_level` selecting the wrong binder protocol (hal-userspace.md § Before blaming AIDL).
 
-## Status (as of 28 Sep 2026)
+## Status (as of 29 Dec 2026)
 
 | Area | State | Notes |
 |---|---|---|
 | Kernel build | works (host) | `MACHINE=fajita bitbake linux-oneplus-fajita` |
-| Boot image | verified (host) | header, `id`, appended FDTs and window checked against the built and the shipping image (§ Boot image) |
+| Boot image | verified (host) | header, `id`, appended FDTs and window checked against the built and the shipping image (§ Boot image); rebuilt 29 Dec 2026 with the same result |
+| Userdata image | builds (host) | `MACHINE=fajita bitbake luneos-dev-fastboot-package`: `rootfs.img` with the `OnePlus6T` adaptation, and the Halium 17.0 GSI `20261220-1` as `android-rootfs.img` |
 | Boot on hardware | untested | no 6T has run this |
 | Everything else | untested | |
 
-Before flashing: the rootfs in the staging kit predates the `OnePlus6T` adaptation and the dated-API-level fix, so rebuild `luneos-image-halium-arm64` and re-cut `userdata-luneos.img`, or Tier 1 and the gbinder `ApiLevel` will both be wrong.
+The kit to flash is `fajita_20261229` (§ Install). The kit files directly under `fajita-staging/` are September's: their rootfs predates the `OnePlus6T` adaptation and the dated-API-level fix, and their GSI is Halium 16.
 
 ## Platform facts
 
@@ -77,7 +78,7 @@ Both header corrections needed `bitbake -f -c deploy` (yocto.md § ANDROID_BOOTI
 
 ## Vendor and GSI
 
-Target: the **LineageOS 22.2 vendor** (Android 15, SDK 35, `ro.board.api_level=202404`), so `PREFERRED_VERSION_android-headers-halium = "16.0%"` and the Halium 16 GSI with no VNDK snapshot (architecture.md § Glossary, VNDK). Read from the vendor's own build.prop, not reasoned from `BOARD_VNDK_VERSION := current`. A stock OxygenOS 11 phone is vendor API 30, which the 16.0 GSI serves through its VNDK 30 snapshot (gsi-building.md § VNDK snapshot matrix); the GSI comes in through the machine's `android-system-image-<device>` recipe. `VENDOR_SECURITY_PATCH := 2021-11-01` in `BoardConfigCommon.mk` is the OxygenOS 11 blob vintage, not an API level.
+Target: the **LineageOS 22.2 vendor** (Android 15, SDK 35, `ro.board.api_level=202404`), on the shared GSI with no VNDK snapshot (architecture.md § Glossary, VNDK): Halium 16 when this was written, Halium 17.0 `20261220-1` in the 29 Dec 2026 kit, with `android-headers-halium` from `HALIUM_GSI_HEADERS_VERSION`. This vendor under the 17.0 GSI has not run. Read from the vendor's own build.prop, not reasoned from `BOARD_VNDK_VERSION := current`. A stock OxygenOS 11 phone is vendor API 30, which the 16.0 GSI serves through its VNDK 30 snapshot (gsi-building.md § VNDK snapshot matrix); the GSI comes in through the machine's `android-system-image-<device>` recipe. `VENDOR_SECURITY_PATCH := 2021-11-01` in `BoardConfigCommon.mk` is the OxygenOS 11 blob vintage, not an API level.
 
 Shipped because of the matched pair: `vendor.img` from the same `lineage-22.2-20260922` build as the kernel SRCREV, extracted from the OTA `payload.bin` with `payload_extract.py` (sha256-verified against the manifest). No module coupling here, but the HAL-to-kernel-interface coupling exists and pinning both halves is cheap.
 
@@ -106,11 +107,13 @@ Found here, confirmed on surya; the mechanism and the resolution table are in ha
 | `meta-luneos/…/luneos-device-config/luneos-device-config` | the dated-API-level fix |
 
 ```sh
-MACHINE=fajita bitbake initramfs-android-image
 MACHINE=fajita bitbake linux-oneplus-fajita    # -> Image.gz-dtb-fajita.fastboot
+MACHINE=fajita bitbake luneos-dev-fastboot-package   # rootfs, userdataimg (rootfs.img + the GSI), zip
 ```
 
-nyx module selection comes from the `halium` override in `nyx-modules-machines.inc` (nyx-modules.md § Module selection); this machine builds no rootfs anyway.
+The machine has `IMAGE_FSTYPES += "ext4 userdataimg"` since 29 Dec 2026 (meta-smartphone c08259b11), like suzu and bluejay. The package's `flash.sh` does not flash `vendor`, so the staging kit has its own `install.sh`. The debug image is a second kernel build with `KERNEL_DEBUG_BOOT_TO_ADB=1`; it deploys under the release image's name, so copy each out before building the other.
+
+nyx module selection comes from the `halium` override in `nyx-modules-machines.inc` (nyx-modules.md § Module selection).
 
 **Adaptation directory is `OnePlus6T`**, the vendor's `ro.product.vendor.device`, not `fajita` (deviceinfo-reference.md § When the compositor starts but ignores the touchscreen); a `stubbed-services.d` file, if ever added, follows the vendor name too. The adaptation sets `deviceinfo_display_dpi` 402 and `deviceinfo_device_pixel_ratio="2.4"` (carried from sargo/sunfish on the same-1080-px-width reasoning; measured there, not here), and pins `deviceinfo_key_devices_by_name="qpnp_pon;gpio-keys"`. Input nodes from `fajita.dtsi`:
 
@@ -130,7 +133,7 @@ Deliberately not shipped: a stubbed-services file (LineageOS's livedisplay here 
 
 ## Install
 
-Fastboot A/B kit (installing.md). Kit: `boot-fajita-luneos.img` / `-debug.img` (20,357,120 B each), `vendor.img` (1,073,741,824 B, paired LineageOS build), `vbmeta.img` (LineageOS's own, signed SHA256_RSA2048, flags 0x3), `vbmeta-disabled.img` (generated empty unsigned fallback for a stock-OOS vbmeta), `android-rootfs.img` (1,058,705,408 B, shared Halium 16 `halium_arm64`), `rootfs.img` (3,109,787,648 B, `halium-arm64`), `userdata-luneos.img` (4,587,520,000 B ext4, both images at the root, verified with `debugfs`); scripts `install.sh`, `make-userdata.sh`, `make-vbmeta.sh`, `make-debug-boot.sh`, `payload_extract.py`.
+Fastboot A/B kit (installing.md). **Current kit: `fajita-staging/fajita_20261229/`** (and `fajita_20261229.zip`): `boot-fajita-luneos.img` (17,924,096 B; kernel 13,727,187 B, 3,017,261 B spare in the window), `boot-fajita-luneos-debug.img` (23,109,632 B; `initramfs_debug_shell="1"`, `adbd-initramfs` in the ramdisk, `enable_adb` in the kernel), `userdata-luneos.img` (5,449,449,472 B: `luneos-dev-image-fajita` of 29 Dec 2026 and the Halium 17.0 GSI), the September `vendor.img` and `vbmeta.img`, and an `install.sh` that checks the images against `SHA256SUMS` first (`--debug` flashes the debug image). September's kit: `boot-fajita-luneos.img` / `-debug.img` (20,357,120 B each), `vendor.img` (1,073,741,824 B, paired LineageOS build), `vbmeta.img` (LineageOS's own, signed SHA256_RSA2048, flags 0x3), `vbmeta-disabled.img` (generated empty unsigned fallback for a stock-OOS vbmeta), `android-rootfs.img` (1,058,705,408 B, shared Halium 16 `halium_arm64`), `rootfs.img` (3,109,787,648 B, `halium-arm64`), `userdata-luneos.img` (4,587,520,000 B ext4, both images at the root, verified with `debugfs`); scripts `install.sh`, `make-userdata.sh`, `make-vbmeta.sh`, `make-debug-boot.sh`, `payload_extract.py`.
 
 - **Flash both slots** (`boot_a`/`boot_b`, `vendor_a`/`vendor_b`); `vendor` is a real partition, written from bootloader fastboot (soc-qualcomm.md § Install and recovery).
 - LineageOS already builds vbmeta with `--set_hashtree_disabled_flag --set_verification_disabled_flag` (`BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS`); flashing with `--disable-verity --disable-verification` is still the habit.
@@ -139,7 +142,6 @@ Fastboot A/B kit (installing.md). Kit: `boot-fajita-luneos.img` / `-debug.img` (
 ## Open issues
 
 - First boot on hardware.
-- Rebuild the rootfs and userdata image (Status).
 - `deviceinfo_device_pixel_ratio` is reasoned, not measured.
 
 ## Sources
